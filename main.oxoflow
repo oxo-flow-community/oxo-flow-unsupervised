@@ -21,7 +21,9 @@ author = "oxo-flow-community"
 #   replaced by CLI arguments; the analysis code is unchanged.
 
 [config]
-# RESOURCES (upstream config: mem/threads)
+# RESOURCES (upstream config: mem/threads; recorded defaults — actual limits
+# are applied via [defaults] / [rules.resources] below, these keys are not
+# substituted into rule resources)
 threads = 2
 mem_mb = 32000
 # GENERAL
@@ -50,6 +52,8 @@ pca_n_components = 0.9
 umap_metric = "euclidean"
 umap_n_neighbors = 15
 umap_min_dist = 0.1
+# recorded upstream switches: the corresponding rules are explicit below and
+# always present; these keys are not referenced by rule commands/`when`
 umap_densmap = 1
 umap_connectivity = 1
 umap_diagnostics = 1
