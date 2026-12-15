@@ -133,7 +133,7 @@
     "engine": "oxo-flow >= 0.12.0 (the report = caption annotations on 28 rules require >= 0.17.0 — the rule-captions report section; older engines ignore the key)",
     "toolchain": "conda envs — pinned versions (7 environments under envs/, created by conda/mamba)",
     "requirements": [
-      "per-sample omics matrix CSV and optional labels CSV ({config.data_dir}/{sample}_data.csv / _labels.csv), registered in config/annotation.csv; no reference genomes or index files needed (default fixtures: sklearn digits, 1797 samples x 64 features)",
+      "per-sample omics matrix CSV and optional labels CSV ({config.data_dir}/{sample}_data.csv / _labels.csv), listed in [[sample_groups]] (the upstream-style config/annotation.csv holds the default fixture paths and is copied by annot_export as provenance); no reference genomes or index files needed (default fixtures: sklearn digits, 1797 samples x 64 features)",
       "compute: up to 2 CPUs / 32 GB RAM per rule (defaults threads=2, mem_mb=32000; 7 plotting rules use 8 GB)",
       "conda or mamba installed to build the 7 pinned environments on first run"
     ]

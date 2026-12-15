@@ -56,10 +56,11 @@ cd oxo-flow-unsupervised
 - **Reference data**: no genome, index, or reference files are needed — the
   inputs are the omics matrices themselves. For each sample provide a matrix
   CSV (`{config.data_dir}/{sample}_data.csv`) and, optionally, a labels CSV
-  (`{config.data_dir}/{sample}_labels.csv`), and register the sample in
-  `config/annotation.csv`. Default inputs are real sklearn `digits` data
-  (1797 samples x 64 features) committed under `test/fixtures/`, so the
-  workflow runs out of the box.
+  (`{config.data_dir}/{sample}_labels.csv`), and list the sample in
+  `[[sample_groups]]`. The upstream-style `config/annotation.csv` points at
+  the committed fixtures and is copied by `annot_export` as provenance.
+  Default inputs are real sklearn `digits` data (1797 samples x 64 features)
+  committed under `test/fixtures/`, so the workflow runs out of the box.
 - **Compute**: up to 2 CPUs and 32 GB RAM per rule (defaults `threads = 2`,
   `mem_mb = 32000`); 7 plotting rules use 8 GB. Lower limits are fine for the
   bundled digits dataset.
@@ -83,14 +84,17 @@ oxo-flow run main.oxoflow
 
 Default inputs are real sklearn `digits` data (1797 samples x 64 features)
 committed under `test/fixtures/`. The annotation file `config/annotation.csv`
-maps each sample to its matrix and metadata file; the upstream annotation
-columns `data`/`metadata` map to the port convention
-`{config.data_dir}/{sample}_data.csv` and `{config.data_dir}/{sample}_labels.csv`.
+mirrors the upstream columns (`name,data,metadata,samples_by_features`) with
+`data`/`metadata` pointing at the committed fixture CSVs; the workflow itself
+resolves inputs from `{config.data_dir}/{sample}_data.csv` and
+`{config.data_dir}/{sample}_labels.csv` for the samples in `[[sample_groups]]`,
+and `annot_export` copies the annotation file into `results/` as provenance.
 
 ### Configuration
 
-All upstream defaults are set in `[config]` in `main.oxoflow` and can be
-overridden with `oxo-flow run main.oxoflow -c key=value` (or a config file):
+All upstream defaults are recorded in `[config]` in `main.oxoflow`. Keys that
+drive rule paths/arguments can be overridden with
+`oxo-flow run main.oxoflow key=value` (or `--arg key=value`):
 
 | Key | Default | Upstream equivalent |
 |---|---|---|
@@ -110,6 +114,13 @@ overridden with `oxo-flow run main.oxoflow -c key=value` (or a config file):
 | `features_to_plot` | `[]` | `features_to_plot` |
 | `plot_dimred_features` | `false` | port switch: upstream gate `len(features_to_plot) > 0` (see porting note 7) |
 | `coord_fixed` / `scatterplot2d_size` / `scatterplot2d_alpha` | `0` / `1` / `1` | `coord_fixed` / `scatterplot2d.size` / `scatterplot2d.alpha` |
+
+Some upstream keys in the table are recorded for fidelity but are fixed in
+this port and are **not** read by rule commands: `threads`/`mem_mb` apply via
+`[defaults]` (and per-rule `[rules.resources]`); `umap_densmap`,
+`umap_connectivity` and `umap_diagnostics` name the upstream switches whose
+rule sets are always present as explicit rules (see porting notes 2 and 5).
+Change resources or remove rules in `main.oxoflow` to alter them.
 
 ### Outputs
 
@@ -182,6 +193,10 @@ of the default-parameter path is executed, none are stubbed):
    index) have no oxo-flow engine equivalent, so each default combination is
    an explicit rule whose name and paths embed the combination. Changing a
    listed parameter (e.g. adding a UMAP metric) requires adding rules.
+   Upstream's boolean switch flags (`umap.densmap`, `umap.connectivity`,
+   `umap.diagnostics`) likewise become the explicit set of densMAP /
+   connectivity / diagnostics rules; the recorded `umap_*` config keys do not
+   gate them.
 3. **Snakemake runtime object**: all scripts read their inputs/outputs/params
    as CLI arguments instead of the `snakemake` global; the analysis code is
    unchanged. R scripts share `scripts/args.R` for `--flag value` parsing.
@@ -189,7 +204,9 @@ of the default-parameter path is executed, none are stubbed):
    scripts with identical logic.
 5. **Memory/threads**: upstream `mem: 32000` / `threads: 2` defaults become
    `[defaults]`; per-rule overrides match upstream (pca diagnostics and
-   interactive plots 8000M, internal validation 2x).
+   interactive plots 8000M, internal validation 2x). The `threads`/`mem_mb`
+   `[config]` keys are recorded defaults only and are not substituted into
+   rule resources; edit `[defaults]` / `[rules.resources]` to change limits.
 6. **Environment**: each rule pins the same conda environment as upstream
    (7 environments, copied verbatim from `workflow/envs/`).
 7. **Boolean gate instead of list gate**: upstream runs `plot_dimred_features`
@@ -236,8 +253,11 @@ of the default-parameter path is executed, none are stubbed):
 bash test/run.sh
 ```
 
-Runs `oxo-flow validate`, `lint`, and `dry-run` (plus a debug check that no
-literal wildcards survive expansion) and must exit 0.
+Runs `oxo-flow validate`, `lint`, default/gated/overridden `dry-run`s, a
+debug check that no literal wildcards survive expansion, and the offline
+regression checks in `test/check_static.py` (metadata/scope, README config
+table, rule structure, script CLI flags, env pins, digits fixture truth) and
+must exit 0.
 
 ## License
 
