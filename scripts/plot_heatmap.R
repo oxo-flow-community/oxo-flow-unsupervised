@@ -29,7 +29,9 @@ plot_path <- get_arg(args, "--out")
 samples_by_features <- as.integer(get_arg(args, "--samples-by-features"))
 metric <- get_arg(args, "--metric")
 cluster_method <- get_arg(args, "--hclust-method")
-metadata_col <- c(get_arg_list(args, "--metadata-of-interest"))[1]
+metadata_col <- resolve_single_metadata_col(
+  args, "--metadata-of-interest", "ComplexHeatmap annotation"
+)
 
 ### load data
 data <- data.frame(fread(file.path(data_path), header = TRUE), row.names = 1)

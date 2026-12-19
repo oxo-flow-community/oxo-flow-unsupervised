@@ -28,6 +28,9 @@ prop_filter <- as.numeric(get_arg(args, "--prop-filter")) # 0.1
 layout <- as.character(get_arg(args, "--layout")) # "tree" or "sugiyama"
 
 # helper function for labeling catgorical metadata
+# (clustree 0.5.0 takes aggregation functions by name via match.fun; these
+# top-level functions are passed as strings in node_*_aggr below, upstream
+# verbatim — verified with pinned r-clustree=0.5.0)
 categorical_labeler <- function(labels) {
   if (categorical_label_option == "majority") {
     label <- as.character(names(which.max(table(labels))))
@@ -146,16 +149,21 @@ if (content == "metadata") {
   # remove columns with NA
   metadata <- metadata[, !(colnames(metadata) %in% na_cols), drop = FALSE]
 } else if (content == "custom") { # for custom plot with selected categorical metadata as clustering
-  # subset to selected metadata & add prefix to colnames "metadata_"
-  metadata <- metadata[, custom_metadata, drop = FALSE]
-  colnames(metadata) <- paste0("metadata_", colnames(metadata))
-  # convert to factor
-  for (col in colnames(metadata)) {
-    metadata[col] <- as.factor(metadata[[col]])
-  }
+  if (length(custom_metadata) == 0) {
+    message("Note: metadata_of_interest is empty; clustree custom plot adds no metadata columns (upstream skips this plot when the list is empty).")
+    metadata <- metadata[, character(0), drop = FALSE]
+  } else {
+    # subset to selected metadata & add prefix to colnames "metadata_"
+    metadata <- metadata[, custom_metadata, drop = FALSE]
+    colnames(metadata) <- paste0("metadata_", colnames(metadata))
+    # convert to factor
+    for (col in colnames(metadata)) {
+      metadata[col] <- as.factor(metadata[[col]])
+    }
 
-  # add to clusterings
-  clusterings <- cbind(clusterings, metadata)
+    # add to clusterings
+    clusterings <- cbind(clusterings, metadata)
+  }
 }
 
 # sort by number of clusters

@@ -4,6 +4,13 @@
 library("clusterCrit")
 library("stats")
 library("data.table")
+# Pin the RNG algorithm explicitly so sampling is reproducible independent of
+# R defaults/profiles and across R >= 3.6 (Mersenne-Twister + Rejection).
+if (getRversion() >= "3.6.0") {
+  RNGkind(kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+} else {
+  RNGkind(kind = "Mersenne-Twister", normal.kind = "Inversion")
+}
 set.seed(42)
 
 #### port adaptation: read CLI arguments (upstream: snakemake object)
@@ -22,6 +29,25 @@ do_BIC <- function(x) {
     # Perform BIC calculation if there are two or more unique values
     return(BIC(lm(data_mtx[, i] ~ as.factor(x))))
   }
+}
+
+# Deterministic row selection for internal-index computation.
+# Upstream samples rows with sample() after set.seed(42). Rows are ordered by
+# rowname before sampling so the selected subset does not depend on input CSV
+# row ordering; sample_proportion >= 1 keeps all rows in input order (no
+# permutation). The caller seeds the RNG with an explicitly pinned algorithm.
+select_data_rows <- function(data_mtx, sample_proportion) {
+  n_rows <- nrow(data_mtx)
+  n_keep <- ceiling(sample_proportion * n_rows)
+  if (n_keep >= n_rows) {
+    return(seq_len(n_rows))
+  }
+  if (n_keep <= 0) {
+    return(integer(0))
+  }
+  row_order <- if (is.null(rownames(data_mtx))) seq_len(n_rows) else order(rownames(data_mtx))
+  sampled_positions <- sample.int(n_rows, n_keep, replace = FALSE)
+  row_order[sampled_positions]
 }
 
 ### configurations
@@ -104,7 +130,8 @@ indices_df <- data.frame(matrix(ncol = 1, nrow = ncol(clusterings), dimnames = l
 # data_mtx <- as.matrix(data)
 clusterings[colnames(clusterings)] <- lapply(clusterings[colnames(clusterings)], function(x) as.integer(x))
 data_mtx <- as.matrix(pca)
-data_mtx <- data_mtx[sample(nrow(data_mtx), ceiling(sample_proportion * nrow(data_mtx))), ]
+set.seed(42)
+data_mtx <- data_mtx[select_data_rows(data_mtx, sample_proportion), , drop = FALSE]
 clusterings <- clusterings[rownames(data_mtx), , drop = FALSE]
 
 # calculate internal cluster index

@@ -28,7 +28,9 @@ loadings_lollipop_plot_path <- get_arg(args, "--out-lollipop")
 
 pairs_size <- as.numeric(get_arg(args, "--size")) / 10
 pairs_alpha <- as.numeric(get_arg(args, "--alpha")) / 2
-metadata_col <- c(get_arg_list(args, "--metadata-of-interest"))[1]
+metadata_col <- resolve_single_metadata_col(
+  args, "--metadata-of-interest", "PCA pairs plot"
+)
 
 ### load data
 data <- data.frame(fread(file.path(data_path), header = TRUE), row.names = 1)

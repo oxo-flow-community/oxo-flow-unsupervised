@@ -38,6 +38,13 @@ scatterplot2d_alpha = 1
 # CLUSTER VALIDATION
 sample_proportion = 1
 # METADATA
+# Upstream semantics for metadata_of_interest: the PCA pairs plot and the
+# ComplexHeatmap annotation use the FIRST entry only (a notice is printed if
+# more are listed); clustree_analysis_custom and internal cluster validation
+# use ALL entries as additional categorical clusterings; 2D metadata scatter
+# plots always render every column of the metadata table. Empty list falls
+# back to the first metadata column for PCA/heatmap/validation; clustree
+# custom then adds no metadata columns (upstream skips that plot).
 metadata_of_interest = ["target"]
 features_to_plot = []
 # FEATURE PLOTS: upstream runs plot_dimred_features only when
