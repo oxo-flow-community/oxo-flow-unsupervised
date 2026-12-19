@@ -18,7 +18,9 @@ author = "oxo-flow-community"
 #   rules; oxo-flow has no parameter-combination wildcard, so each default
 #   combination is an explicit rule (rule names carry the combination).
 # - scripts/ are the upstream scripts with the snakemake-object access block
-#   replaced by CLI arguments; the analysis code is unchanged.
+#   replaced by CLI arguments, plus the small robustness/determinism fixes
+#   documented in README porting notes 8-12 (metadata lists, deterministic
+#   sampling, TOPSIS column validation, kNN source rows, clustree strings).
 
 [config]
 # RESOURCES (upstream config: mem/threads; recorded defaults — actual limits

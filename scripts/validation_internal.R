@@ -33,9 +33,11 @@ do_BIC <- function(x) {
 
 # Deterministic row selection for internal-index computation.
 # Upstream samples rows with sample() after set.seed(42). Rows are ordered by
-# rowname before sampling so the selected subset does not depend on input CSV
-# row ordering; sample_proportion >= 1 keeps all rows in input order (no
-# permutation). The caller seeds the RNG with an explicitly pinned algorithm.
+# rowname before sampling using method = "radix" (R >= 3.3.0; bytewise,
+# C-locale order independent of the host collation), so the selected subset
+# does not depend on input CSV row ordering or the locale; sample_proportion
+# >= 1 keeps all rows in input order (no permutation). The caller seeds the
+# RNG with an explicitly pinned algorithm.
 select_data_rows <- function(data_mtx, sample_proportion) {
   n_rows <- nrow(data_mtx)
   n_keep <- ceiling(sample_proportion * n_rows)
@@ -45,7 +47,11 @@ select_data_rows <- function(data_mtx, sample_proportion) {
   if (n_keep <= 0) {
     return(integer(0))
   }
-  row_order <- if (is.null(rownames(data_mtx))) seq_len(n_rows) else order(rownames(data_mtx))
+  row_order <- if (is.null(rownames(data_mtx))) {
+    seq_len(n_rows)
+  } else {
+    order(rownames(data_mtx), method = "radix")
+  }
   sampled_positions <- sample.int(n_rows, n_keep, replace = FALSE)
   row_order[sampled_positions]
 }
