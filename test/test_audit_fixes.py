@@ -12,6 +12,7 @@ import csv
 import importlib.util
 import math
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -68,16 +69,40 @@ def png_size(path):
     return struct.unpack(">II", head[16:24])
 
 
-def reference_topsis(matrix, types):
-    """Independent TOPSIS implementation for numeric verification."""
-    n_rows = len(matrix)
-    n_cols = len(matrix[0])
-    norms = [math.sqrt(sum(row[j] ** 2 for row in matrix)) for j in range(n_cols)]
-    weights = [1.0 / n_cols] * n_cols
-    weighted = [
-        [weights[j] * matrix[i][j] / norms[j] for j in range(n_cols)]
-        for i in range(n_rows)
-    ]
+def check_validation_sampling_source(src):
+    """Static requirements for deterministic sampling in validation_internal.R.
+
+    Raises AssertionError naming the missing property; used on the real script
+    and on mutated copies by the negative self-test.
+    """
+    if 'RNGkind(kind = "Mersenne-Twister"' not in src:
+        raise AssertionError("RNGkind kind is not pinned to Mersenne-Twister")
+    if 'sample.kind = "Rejection"' not in src:
+        raise AssertionError("RNGkind sample.kind is not pinned to Rejection")
+    call = "select_data_rows(data_mtx, sample_proportion)"
+    if call not in src:
+        raise AssertionError("select_data_rows() call is missing")
+    if re.search(
+        r"set\.seed\(42\)\s*\n\s*data_mtx <- data_mtx\[" + re.escape(call),
+        src,
+    ) is None:
+        raise AssertionError(
+            "set.seed(42) must immediately precede data_mtx subsampling"
+        )
+    if re.search(
+        r'order\(\s*rownames\(data_mtx\)\s*,\s*method\s*=\s*"radix"\s*\)',
+        src,
+    ) is None:
+        raise AssertionError('rownames are not ordered with method = "radix"')
+    if re.search(r"order\(\s*rownames\(data_mtx\)\s*\)", src):
+        raise AssertionError("locale-sensitive order(rownames(data_mtx)) present")
+    return True
+
+
+def _topsis_scores(weighted, types):
+    """TOPSIS scores from a weighted matrix; best/worst are type-aware."""
+    n_rows = len(weighted)
+    n_cols = len(weighted[0])
     best = [
         max(weighted[i][j] for i in range(n_rows))
         if types[j] == 1
@@ -96,6 +121,55 @@ def reference_topsis(matrix, types):
         d_worst = math.sqrt(sum((row[j] - worst[j]) ** 2 for j in range(n_cols)))
         scores.append(d_worst / (d_best + d_worst))
     return scores
+
+
+def reference_topsis_minmax(matrix, types):
+    """Independent TOPSIS oracle matching pymcdm 1.1.0's default normalization.
+
+    pymcdm.methods.TOPSIS() defaults to normalizations.minmax_normalization:
+    benefit columns scale to [0, 1], cost columns invert to
+    (max - x) / (max - min) (constant columns become all ones), then the
+    weighted rows are scored against ideal best/worst vectors. This is the
+    primary oracle for the script's ranking and preference scores.
+    """
+    n_rows = len(matrix)
+    n_cols = len(matrix[0])
+    weights = [1.0 / n_cols] * n_cols
+    weighted = []
+    for i in range(n_rows):
+        row = []
+        for j in range(n_cols):
+            column = [r[j] for r in matrix]
+            lo, hi = min(column), max(column)
+            if hi == lo:
+                norm = 1.0
+            elif types[j] == 1:
+                norm = (matrix[i][j] - lo) / (hi - lo)
+            else:
+                norm = (hi - matrix[i][j]) / (hi - lo)
+            row.append(weights[j] * norm)
+        weighted.append(row)
+    # cost columns are already inverted, so every column is maximized
+    return _topsis_scores(weighted, [1] * n_cols)
+
+
+def reference_topsis_vector(matrix, types):
+    """Secondary TOPSIS oracle using vector (L2) normalization.
+
+    Kept as a normalization-independent ranking cross-check; its scores match
+    pymcdm's non-default vector_normalization (cost criteria handled through
+    min/max selection). pymcdm 1.1.0's TOPSIS default is min-max, so the
+    primary oracle is reference_topsis_minmax.
+    """
+    n_rows = len(matrix)
+    n_cols = len(matrix[0])
+    norms = [math.sqrt(sum(row[j] ** 2 for row in matrix)) for j in range(n_cols)]
+    weights = [1.0 / n_cols] * n_cols
+    weighted = [
+        [weights[j] * matrix[i][j] / norms[j] for j in range(n_cols)]
+        for i in range(n_rows)
+    ]
+    return _topsis_scores(weighted, types)
 
 
 class TestMcdmTopsis(unittest.TestCase):
@@ -166,13 +240,40 @@ class TestMcdmTopsis(unittest.TestCase):
             self.assertEqual(header[1:], names)
             matrix = [[data[n][i] for n in names] for i in range(len(rows))]
             types = [self.mod.INDEX_TYPES[n] for n in names]
-            ref_scores = reference_topsis(matrix, types)
+            ref_scores = reference_topsis_minmax(matrix, types)
             ref_order = [rows[i] for i in sorted(range(len(rows)),
                                                  key=lambda k: -ref_scores[k])]
+            vector_scores = reference_topsis_vector(matrix, types)
+            vector_order = [rows[i] for i in sorted(range(len(rows)),
+                                                    key=lambda k: -vector_scores[k])]
             self.assertEqual(order, ref_order)
+            # secondary oracle (vector normalization) agrees on the ranking
+            self.assertEqual(order, vector_order)
             self.assertEqual(order, ["cl1", "cl4", "cl2", "cl3"])
+
+            # numeric cross-check against pinned pymcdm 1.1.0: TOPSIS() defaults
+            # to min-max normalization; vector normalization is the explicit
+            # secondary cross-check.
+            import numpy as np
+            from pymcdm import normalizations
+            from pymcdm.methods import TOPSIS
+            matrix_arr = np.array(matrix, dtype=float)
+            weights = np.full(len(names), 1.0 / len(names))
+            types_arr = np.array(types)
+            pymcdm_minmax = TOPSIS()(matrix_arr, weights, types_arr)
+            pymcdm_vector = TOPSIS(
+                normalization_function=normalizations.vector_normalization
+            )(matrix_arr, weights, types_arr)
+            for got, expected in zip(pymcdm_minmax, ref_scores):
+                self.assertAlmostEqual(float(got), expected, places=12)
+            for got, expected in zip(pymcdm_vector, vector_scores):
+                self.assertAlmostEqual(float(got), expected, places=12)
+            self.assertEqual(
+                [rows[i] for i in pymcdm_minmax.argsort()[::-1]], order
+            )
+
             # mutation check: wrong benefit/cost signs change the ranking
-            flipped = reference_topsis(matrix, [-t for t in types])
+            flipped = reference_topsis_minmax(matrix, [-t for t in types])
             flipped_order = [rows[i] for i in sorted(range(len(rows)),
                                                      key=lambda k: -flipped[k])]
             self.assertNotEqual(flipped_order, ref_order)
@@ -300,6 +401,71 @@ cat("SAMPLING_HELPER_OK\n")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertIn("SAMPLING_HELPER_OK", proc.stdout)
 
+    @unittest.skipUnless(RSCRIPT, "Rscript not installed")
+    def test_select_data_rows_locale_independent_mixed_case(self):
+        script = r'''
+exprs <- parse("scripts/validation_internal.R")
+env <- new.env(parent = globalenv())
+for (e in exprs) {
+  if (is.call(e) && identical(e[[1]], as.name("<-")) && identical(e[[2]], as.name("select_data_rows"))) {
+    eval(e, envir = env)
+  }
+}
+f <- get("select_data_rows", envir = env)
+mix_names <- c("a", "B", "c", "D", "e", "F", "g", "H", "i", "J")
+mix <- matrix(seq_len(10), nrow = 10, dimnames = list(mix_names, NULL))
+mix_rev <- mix[rev(seq_len(10)), , drop = FALSE]
+set.seed(42); sel <- f(mix, 0.5)
+set.seed(42); sel_rev <- f(mix_rev, 0.5)
+stopifnot(length(sel) == 5, length(sel_rev) == 5)
+set.seed(42); pos <- sample.int(10, 5)
+expected <- mix_names[order(mix_names, method = "radix")[pos]]
+stopifnot(identical(rownames(mix)[sel], expected))
+stopifnot(identical(rownames(mix_rev)[sel_rev], expected))
+cat("locale=", Sys.getlocale("LC_COLLATE"), "\n", sep = "")
+cat("default=", paste(mix_names[order(mix_names)], collapse = ","), "\n", sep = "")
+cat("radix=", paste(mix_names[order(mix_names, method = "radix")], collapse = ","), "\n", sep = "")
+cat("selected=", paste(rownames(mix)[sel], collapse = ","), "\n", sep = "")
+cat("selected_rev=", paste(rownames(mix_rev)[sel_rev], collapse = ","), "\n", sep = "")
+'''
+
+        def run(locale):
+            env = dict(os.environ)
+            env["LC_ALL"] = locale
+            proc = subprocess.run(
+                [RSCRIPT, "-e", script], cwd=str(ROOT),
+                capture_output=True, text=True, env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            values = {}
+            for line in proc.stdout.splitlines():
+                if "=" in line:
+                    key, value = line.split("=", 1)
+                    values[key.strip()] = value.strip()
+            return values
+
+        expected_radix = "B,D,F,H,J,a,c,e,g,i"
+        c_res = run("C")
+        self.assertEqual(c_res["radix"], expected_radix)
+        # in the C locale default order is bytewise too; the alternate locale
+        # below demonstrates the collation hazard when it is available.
+        self.assertEqual(c_res["default"], expected_radix)
+        self.assertEqual(c_res["selected"], c_res["selected_rev"])
+        alt_res = None
+        for locale in ("en_US.UTF-8", "en_US.utf8"):
+            res = run(locale)
+            self.assertEqual(res["radix"], expected_radix)
+            self.assertEqual(res["selected"], res["selected_rev"])
+            self.assertEqual(res["selected"], c_res["selected"])
+            if res["locale"].upper().startswith("EN_US"):
+                alt_res = res
+                break
+        if alt_res is not None:
+            # en_US collation really differs from C here: default order() would
+            # have selected different rows, while radix keeps the subset stable.
+            self.assertNotEqual(alt_res["default"], expected_radix)
+            self.assertNotEqual(alt_res["default"], c_res["default"])
+
     @unittest.skipUnless(have_r_packages("clusterCrit", "data.table"),
                          "R packages clusterCrit/data.table not installed")
     def test_validation_internal_metadata_and_subsampling(self):
@@ -337,14 +503,62 @@ cat("SAMPLING_HELPER_OK\n")
                 )
                 return out.read_text(encoding="utf-8")
 
+            def selected_row_names(pca_name, prop):
+                script = r'''
+library(data.table)
+pca <- data.frame(fread(Sys.getenv("AUDIT_PCA"), header = TRUE), row.names = 1)
+prop <- as.numeric(Sys.getenv("AUDIT_PROP"))
+exprs <- parse("scripts/validation_internal.R")
+env <- new.env(parent = globalenv())
+for (e in exprs) {
+  if (is.call(e) && identical(e[[1]], as.name("<-")) && identical(e[[2]], as.name("select_data_rows"))) {
+    eval(e, envir = env)
+  }
+}
+f <- get("select_data_rows", envir = env)
+if (getRversion() >= "3.6.0") {
+  RNGkind(kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+} else {
+  RNGkind(kind = "Mersenne-Twister", normal.kind = "Inversion")
+}
+set.seed(42)
+sel <- f(as.matrix(pca), prop)
+cat(paste(rownames(pca)[sel], collapse = ","), "\n")
+'''
+                env = dict(os.environ)
+                env["AUDIT_PCA"] = str(td / pca_name)
+                env["AUDIT_PROP"] = str(prop)
+                proc = subprocess.run(
+                    [RSCRIPT, "-e", script], cwd=str(ROOT),
+                    capture_output=True, text=True, check=True, env=env,
+                )
+                lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+                return lines[-1].split(",") if lines else []
+
             full = run("pca.csv", "full.csv", 1)
             self.assertIn("metadata_target", full)
             self.assertIn("metadata_batch", full)
             half_a = run("pca.csv", "half_a.csv", 0.5)
             half_b = run("pca.csv", "half_b.csv", 0.5)
             half_shuf = run("pca_shuffled.csv", "half_shuf.csv", 0.5)
+            # deterministic repeat + row-order independence (byte-identical)
             self.assertEqual(half_a, half_b)
             self.assertEqual(half_a, half_shuf)
+
+            # explicit subsample count and identity: ceiling(0.5 * 40) == 20 rows
+            selected = selected_row_names("pca.csv", 0.5)
+            self.assertEqual(len(selected), 20)
+            self.assertEqual(len(set(selected)), 20)
+            self.assertTrue(all(r in {str(i) for i in range(n)} for r in selected))
+            write_csv(
+                td / "pca_half_selected.csv", ["", "PC_1", "PC_2"],
+                [[r, round(math.sin(int(r) / 4.0), 4),
+                  round(math.cos(int(r) / 5.0), 4)] for r in selected],
+            )
+            # a run over exactly those 20 rows matches the 0.5 subsample output
+            half_explicit = run("pca_half_selected.csv", "half_explicit.csv", 1)
+            self.assertEqual(half_explicit, half_a)
+            self.assertNotEqual(half_a, full)
 
 
 class TestClustreeRuntime(unittest.TestCase):
@@ -450,9 +664,46 @@ class TestStaticContracts(unittest.TestCase):
 
     def test_validation_sampling_rng_pinned(self):
         src = (ROOT / "scripts/validation_internal.R").read_text(encoding="utf-8")
-        self.assertIn('RNGkind(kind = "Mersenne-Twister"', src)
-        self.assertIn('sample.kind = "Rejection"', src)
-        self.assertIn("select_data_rows(data_mtx, sample_proportion)", src)
+        check_validation_sampling_source(src)
+
+    def test_validation_sampling_static_check_catches_mutations(self):
+        src = (ROOT / "scripts/validation_internal.R").read_text(encoding="utf-8")
+        mutations = {
+            "remove all seeding": src.replace("set.seed(42)", ""),
+            "remove immediate re-seed before sampling": src.replace(
+                "set.seed(42)\ndata_mtx <- data_mtx[select_data_rows(",
+                "data_mtx <- data_mtx[select_data_rows(",
+            ),
+            "remove radix ordering": src.replace(', method = "radix"', ""),
+            "remove RNGkind pin": src.replace(
+                'RNGkind(kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")',
+                "",
+            ),
+        }
+        for label, mutated in mutations.items():
+            with self.subTest(mutation=label):
+                self.assertNotEqual(mutated, src, "mutation was a no-op")
+                with self.assertRaises(AssertionError):
+                    check_validation_sampling_source(mutated)
+
+    def test_readme_documents_locale_independent_sampling_and_script_fixes(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        note3 = readme.split(
+            "3. **Snakemake runtime object**", 1
+        )[1].split("4. **Aggregation rules**", 1)[0]
+        self.assertNotIn("analysis code is unchanged", note3)
+        self.assertIn("robustness and determinism fixes", note3)
+        self.assertIn("leiden_cluster.py", note3)
+        note9 = readme.split(
+            "9. **Internal validation sampling**", 1
+        )[1].split("10. **TOPSIS index types**", 1)[0]
+        self.assertIn('method = "radix"', note9)
+        self.assertIn("LC_COLLATE", note9)
+        self.assertIn("locale", note9)
+        self.assertIn("set.seed(42)", note9)
+        main = (ROOT / "main.oxoflow").read_text(encoding="utf-8")
+        self.assertNotIn("the analysis code is unchanged", main)
+        self.assertIn("robustness/determinism fixes", main)
 
     def test_ci_engine_pinned_with_sha256(self):
         src = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

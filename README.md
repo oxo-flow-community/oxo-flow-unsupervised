@@ -208,8 +208,15 @@ of the default-parameter path is executed, none are stubbed):
    connectivity / diagnostics rules; the recorded `umap_*` config keys do not
    gate them.
 3. **Snakemake runtime object**: all scripts read their inputs/outputs/params
-   as CLI arguments instead of the `snakemake` global; the analysis code is
-   unchanged. R scripts share `scripts/args.R` for `--flag value` parsing.
+   as CLI arguments instead of the `snakemake` global. The analysis logic
+   follows upstream with small robustness and determinism fixes documented in
+   notes 8-12: metadata-list parsing and empty-list guards in the R scripts
+   (note 8), locale-independent deterministic sampling in
+   `validation_internal.R` (note 9), TOPSIS column validation/alignment in
+   `mcdm_topsis.py` (note 10), string-name aggregation resolution in
+   `clustree.R` (note 11), and explicit kNN source rows plus input validation
+   in `leiden_cluster.py` (note 12). R scripts share `scripts/args.R` for
+   `--flag value` parsing.
 4. **Aggregation rules**: upstream `run:` blocks were ported to Python
    scripts with identical logic.
 5. **Memory/threads**: upstream `mem: 32000` / `threads: 2` defaults become
@@ -219,6 +226,9 @@ of the default-parameter path is executed, none are stubbed):
    rule resources; edit `[defaults]` / `[rules.resources]` to change limits.
 6. **Environment**: each rule pins the same conda environment as upstream
    (7 environments, copied verbatim from `workflow/envs/`).
+   `test/check_static.py` checks the direct dependency pins statically; no
+   exhaustive conda solve is performed or claimed by the test suite, and the
+   specs are unchanged from upstream.
 7. **Boolean gate instead of list gate**: upstream runs `plot_dimred_features`
    only when `len(features_to_plot) > 0`; the oxo-flow `when` evaluator
    compares scalar config values (booleans, numbers, strings), not arrays, so
@@ -238,10 +248,13 @@ of the default-parameter path is executed, none are stubbed):
 9. **Internal validation sampling**: with the default
    `sample_proportion = 1` all PCA rows are used (no permutation). For
    subsampling, `ceiling(sample_proportion * nrow)` rows are selected after
-   ordering rows by row name, using `set.seed(42)` and an explicitly pinned
-   RNG (`Mersenne-Twister` / `Inversion` / `Rejection`, R >= 3.6), so the
-   subset is reproducible across runs and independent of input row order on
-   R >= 3.6.
+   ordering rows by row name with `order(..., method = "radix")` (R >= 3.3.0;
+   bytewise C-locale order, independent of the host collation—unlike the
+   default `order()`, which follows `LC_COLLATE` and reorders mixed-case
+   names), using `set.seed(42)` immediately before selection and an
+   explicitly pinned RNG (`Mersenne-Twister` / `Inversion` / `Rejection`,
+   R >= 3.6). The subset is therefore reproducible across runs and
+   independent of input row order and locale on R >= 3.6.
 10. **TOPSIS index types**: `aggregate_rank_internal` validates that the
     inputs contain exactly the six internal indices and derives the
     benefit/cost types by column name (Silhouette, Calinski_Harabasz, Dunn =
@@ -254,6 +267,13 @@ of the default-parameter path is executed, none are stubbed):
     script's top-level `numerical_aggregation` / `categorical_labeler`
     functions; runtime tests generate numeric- and categorical-metadata
     clustree plots to verify the strings resolve.
+12. **Leiden kNN adjacency source rows**: `leiden_cluster.py` constructs
+    adjacency rows with `np.repeat(np.arange(n_obs), n_neighbors)` instead of
+    `np.repeat(knn_indices[:, 0], n_neighbors)`, making each row's source node
+    explicit even when the first neighbor column is not the node itself
+    (upstream relies on `umap-learn`/`pynndescent` placing each point first).
+    The result is identical when that self-first invariant holds; shape and
+    index-range validation fail closed.
 
 ### Remaining exclusions (with evidence)
 
