@@ -46,4 +46,7 @@ echo "==> offline static regression checks (metadata, config/docs, rules, fixtur
     --dry-run-override "$TMP/dry-run-override.txt" \
     --debug "$TMP/debug.txt"
 
+echo "==> behavioral nit tests (stdlib; optional pinned R/Python runtimes when available)"
+"$PYTHON" test/test_audit_fixes.py
+
 echo "PASS"
