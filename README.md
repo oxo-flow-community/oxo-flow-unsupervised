@@ -122,6 +122,16 @@ this port and are **not** read by rule commands: `threads`/`mem_mb` apply via
 rule sets are always present as explicit rules (see porting notes 2 and 5).
 Change resources or remove rules in `main.oxoflow` to alter them.
 
+`metadata_of_interest` follows the upstream contract: the PCA pairs plot and
+the ComplexHeatmap annotation use the **first** listed metadata column (the
+plot scripts print a notice if additional entries are ignored), while
+`clustree_analysis_custom` and the internal cluster-validation rules use
+**all** listed columns as additional categorical clusterings. The 2D
+metadata scatter plots always render every column of the metadata table.
+An empty list falls back to the first metadata column for the PCA pairs plot,
+heatmap annotation and internal validation; `clustree_analysis_custom` then
+adds no metadata columns (upstream skips that plot when the list is empty).
+
 ### Outputs
 
 All outputs are written below `results/unsupervised_analysis/{sample}/`:
@@ -217,6 +227,33 @@ of the default-parameter path is executed, none are stubbed):
    Enable it together with a non-empty `features_to_plot` — the plotting
    script then uses the requested features, or falls back to the first 10
    columns when the requested features are absent.
+8. **List-valued CLI parameters**: oxo-flow renders list config values as
+   space-separated tokens. `scripts/args.R` collects all values after a flag
+   (and also accepts comma-separated values), so multi-column
+   `metadata_of_interest` / `custom_metadata` lists reach the R scripts
+   intact. Per upstream semantics, the PCA pairs plot and heatmap annotation
+   consume only the first entry (the scripts report ignored entries instead
+   of dropping them silently); clustree custom and internal validation use
+   every entry.
+9. **Internal validation sampling**: with the default
+   `sample_proportion = 1` all PCA rows are used (no permutation). For
+   subsampling, `ceiling(sample_proportion * nrow)` rows are selected after
+   ordering rows by row name, using `set.seed(42)` and an explicitly pinned
+   RNG (`Mersenne-Twister` / `Inversion` / `Rejection`, R >= 3.6), so the
+   subset is reproducible across runs and independent of input row order on
+   R >= 3.6.
+10. **TOPSIS index types**: `aggregate_rank_internal` validates that the
+    inputs contain exactly the six internal indices and derives the
+    benefit/cost types by column name (Silhouette, Calinski_Harabasz, Dunn =
+    benefit; C_index, Davies_Bouldin, BIC = cost), matching the upstream
+    vector `[1, 1, 1, -1, -1, -1]`. Reordered inputs are aligned to the
+    canonical order; missing, unknown or duplicate columns fail closed.
+11. **clustree aggregation functions**: `node_colour_aggr` /
+    `node_label_aggr` are passed as function names (upstream verbatim).
+    Pinned `r-clustree=0.5.0` resolves these names with `match.fun` from the
+    script's top-level `numerical_aggregation` / `categorical_labeler`
+    functions; runtime tests generate numeric- and categorical-metadata
+    clustree plots to verify the strings resolve.
 
 ### Remaining exclusions (with evidence)
 
@@ -254,10 +291,16 @@ bash test/run.sh
 ```
 
 Runs `oxo-flow validate`, `lint`, default/gated/overridden `dry-run`s, a
-debug check that no literal wildcards survive expansion, and the offline
+debug check that no literal wildcards survive expansion, the offline
 regression checks in `test/check_static.py` (metadata/scope, README config
-table, rule structure, script CLI flags, env pins, digits fixture truth) and
-must exit 0.
+table, rule structure, script CLI flags, env pins, digits fixture truth), and
+the behavioral tests in `test/test_audit_fixes.py` (TOPSIS index type
+validation and numeric ranking, kNN adjacency source rows, R list-argument
+parsing, deterministic internal-validation sampling, metadata-column
+contracts, clustree aggregation functions, and CI engine pinning) and must
+exit 0. Tests that need the pinned scientific runtimes (pymcdm/R packages)
+skip with a message when those are not on the default path; run them with the
+matching environments to execute every optional test.
 
 ## License
 

@@ -49,6 +49,8 @@ shape <- if (nrow(data) > 50000) "." else 16
 
 ### make plots
 
+# upstream semantics: one 2D scatter plot per column of the metadata table
+# (all metadata columns are plotted; metadata_of_interest does not subset this)
 for (col in sort(colnames(metadata))) {
   print(col)
 

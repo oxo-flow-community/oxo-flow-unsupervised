@@ -332,7 +332,8 @@ def run_static_checks():
                 r'add_argument\(\s*"(--[a-z0-9-]+)"[^)]*required=True', ssrc)
         else:
             declared = re.findall(
-                r'get_arg(?:_list|_multi)?\(\s*args\s*,\s*"(--[a-z0-9-]+)"', ssrc)
+                r'(?:get_arg(?:_list|_multi)?|resolve_single_metadata_col)'
+                r'\(\s*args\s*,\s*"(--[a-z0-9-]+)"', ssrc)
             required = declared
         check(set(passed) <= set(declared),
               "rule %s passes undeclared flags to %s: %r"
