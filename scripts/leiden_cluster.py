@@ -5,7 +5,7 @@ import argparse
 import os
 import pickle
 
-# Leiden algorithm (loaded in main; helps unit-test knn_to_adj on its own)
+# Leiden algorithm (loaded in main; helps unit-test graph helpers on their own)
 # import umap
 # import leidenalg as la
 # from igraph import Graph
@@ -15,13 +15,13 @@ import pickle
 
 # helper function adapted from here: https://dynamo-release.readthedocs.io/en/latest/_modules/dynamo/tools/connectivity.html
 def knn_to_adj(knn_indices, knn_weights):
-    """Convert a knn graph's indices and weights to an adjacency matrix of the corresponding nearest neighbor graph.
+    """Convert a knn graph's indices and connectivities to an adjacency matrix.
 
     Args:
         knn_indices: the matrix (n x n_neighbors) storing the indices for each node's n_neighbors nearest neighbors in
             the knn graph.
-        knn_weights: the matrix (n x n_neighbors) storing the weights on the edges for each node's n_neighbors nearest
-            neighbors in the knn graph.
+        knn_weights: the matrix (n x n_neighbors) storing the edge connectivities/similarities on the edges for each
+            node's n_neighbors in the knn graph.  These MUST be similarities (higher = stronger edge), never distances.
 
     Returns:
         The converted adjacency matrix (n x n) of the corresponding nearest neighbor graph.
@@ -41,6 +41,8 @@ def knn_to_adj(knn_indices, knn_weights):
     n_obs, n_neighbors = knn_indices.shape
     if n_obs > 0 and n_neighbors > 0 and (knn_indices.min() < 0 or knn_indices.max() >= n_obs):
         raise ValueError("knn_indices contains out-of-range node indices")
+    if not np.isfinite(knn_weights).all() or (knn_weights < 0).any():
+        raise ValueError("knn_weights must be finite non-negative connectivities")
 
     # Row i of knn_indices lists the neighbors of node i. Use the row index
     # as the source node explicitly instead of assuming the first column is
@@ -60,6 +62,120 @@ def knn_to_adj(knn_indices, knn_weights):
     return adj
 
 
+def load_knn_pickle(path):
+    """Load the (knn_indices, knn_dists, knn_search_index) tuple written by umap_graph.py."""
+    with open(path, "rb") as fh:
+        knn = pickle.load(fh)
+    if not isinstance(knn, (tuple, list)) or len(knn) < 2:
+        raise ValueError("kNN pickle must contain (knn_indices, knn_dists, ...) ")
+    return knn[0], knn[1]
+
+
+def fuzzy_adjacency_from_knn(data, knn_indices, knn_dists, n_neighbors=None,
+                             metric="euclidean", random_state=42):
+    """Build the UMAP fuzzy-simplicial adjacency matrix from a precomputed kNN graph.
+
+    UMAP's ``nearest_neighbors`` returns distances, not edge weights.  Passing
+    distances as weights to Leiden makes farther neighbors heavier than closer
+    ones.  We therefore run the same fuzzy-simplicial-set construction UMAP
+    uses for ``umap_obj.graph_`` in the small-data path, with the same
+    ``set_op_mix_ratio`` and ``local_connectivity`` defaults.  The result is a
+    symmetric sparse matrix of connectivities in (0, 1] (0 on the diagonal).
+    """
+    import numpy as np
+    from umap.umap_ import fuzzy_simplicial_set
+
+    idx = np.asarray(knn_indices)
+    dists = np.asarray(knn_dists, dtype=np.float32)
+    if idx.ndim != 2:
+        raise ValueError("knn_indices must be 2D, got shape %r" % (idx.shape,))
+    if dists.shape != idx.shape:
+        raise ValueError(
+            "knn_dists shape %r does not match knn_indices shape %r"
+            % (dists.shape, idx.shape)
+        )
+    n_obs, k = idx.shape
+    if n_obs == 0 or k == 0:
+        raise ValueError("knn graph must not be empty")
+    if n_neighbors is None:
+        n_neighbors = k
+    if int(n_neighbors) != k:
+        raise ValueError(
+            "n_neighbors (%s) does not match kNN graph width (%d)"
+            % (n_neighbors, k)
+        )
+    if idx.min() < 0 or idx.max() >= n_obs:
+        raise ValueError("knn_indices contains out-of-range node indices")
+    if not np.isfinite(dists).all() or (dists < 0).any():
+        raise ValueError("knn_dists must be finite non-negative distances")
+
+    x = data.to_numpy(copy=False) if hasattr(data, "to_numpy") else np.asarray(data)
+    if x.shape[0] != n_obs:
+        raise ValueError(
+            "data rows (%d) do not match kNN graph rows (%d)"
+            % (x.shape[0], n_obs)
+        )
+
+    graph, _, _ = fuzzy_simplicial_set(
+        x,
+        int(n_neighbors),
+        np.random.RandomState(random_state),
+        metric,
+        knn_indices=idx,
+        knn_dists=dists,
+        angular=False,
+        set_op_mix_ratio=1.0,
+        local_connectivity=1.0,
+        apply_set_operations=True,
+        verbose=False,
+        return_dists=None,
+    )
+    graph = graph.tocsr()
+    if graph.shape != (n_obs, n_obs):
+        raise ValueError(
+            "fuzzy graph shape %r does not match (%d, %d)"
+            % (graph.shape, n_obs, n_obs)
+        )
+    if graph.nnz and (not np.isfinite(graph.data).all() or (graph.data < 0).any()):
+        raise ValueError("fuzzy graph contains invalid connectivities")
+    return graph
+
+
+def adjacency_to_igraph(adjacency, n_obs):
+    """Convert a sparse connectivity matrix to a simple undirected igraph Graph.
+
+    UMAP connectivities are symmetric; take the upper triangle so each
+    undirected edge is represented once, drop self-loops, and sort edges
+    deterministically before building the weighted graph.
+    """
+    import numpy as np
+    from scipy.sparse import csr_matrix, triu
+    from igraph import Graph
+
+    adj = csr_matrix(adjacency)
+    if adj.shape != (n_obs, n_obs):
+        raise ValueError(
+            "adjacency shape %r does not match (%d, %d)"
+            % (adj.shape, n_obs, n_obs)
+        )
+    if adj.nnz and (not np.isfinite(adj.data).all() or (adj.data < 0).any()):
+        raise ValueError("adjacency contains invalid edge connectivities")
+    adj = adj.maximum(adj.T)
+    adj.setdiag(0)
+    adj.eliminate_zeros()
+    upper = triu(adj, k=1).tocoo()
+    if upper.nnz:
+        order = np.lexsort((upper.col, upper.row))
+        rows = upper.row[order].tolist()
+        cols = upper.col[order].tolist()
+        weights = upper.data[order].tolist()
+    else:
+        rows, cols, weights = [], [], []
+    graph = Graph(n=n_obs, edges=list(zip(rows, cols)), directed=False)
+    graph.es["weight"] = weights
+    return graph
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", required=True)
@@ -76,11 +192,9 @@ def parse_args(argv=None):
 
 def main(argv=None):
     # Leiden algorithm
-    import numpy as np
     import pandas as pd
     import umap
     import leidenalg as la
-    from igraph import Graph
 
     args = parse_args(argv)
 
@@ -121,7 +235,7 @@ def main(argv=None):
 
     # if less than 11 datapoints there is no pre-computed KNN graph
     if data.shape[0] < 11:
-        # run UMAP
+        # run UMAP; graph_ is the fuzzy-simplicial connectivity graph
         umap_obj = umap.umap_.UMAP(
             n_neighbors=n_neighbors,
             n_components=2,
@@ -163,30 +277,28 @@ def main(argv=None):
             disconnection_distance=None,
             precomputed_knn=(None, None, None),
         ).fit(data)
-        # extract graph
-        adj_coo = umap_obj.graph_.tocoo()
+        adjacency = umap_obj.graph_
     else:
-        # load pre-computed KNN graph
-        with open(graph_path, "rb") as f:
-            # The protocol version used is detected automatically, so we do not
-            # have to specify it.
-            knn = pickle.load(f)
-        # convert to CSR (Compressed Sparse Row) format
-        adj_csr = knn_to_adj(knn[0], knn[1])
-        # Convert the CSR matrix to COO format
-        adj_coo = adj_csr.tocoo()
+        # load pre-computed KNN graph and build UMAP fuzzy connectivities
+        knn_indices, knn_dists = load_knn_pickle(graph_path)
+        adjacency = fuzzy_adjacency_from_knn(
+            data,
+            knn_indices,
+            knn_dists,
+            n_neighbors=n_neighbors,
+            metric=metric,
+            random_state=42,
+        )
 
-    # Convert the adjacency matrix in COO format to igraph object (weighted undirected graph)
-    edges = np.column_stack((adj_coo.row, adj_coo.col))
-    graph = Graph(edges.tolist(), directed=False)
-    graph.es["weight"] = adj_coo.data.tolist()
+    # Convert the connectivity matrix to a deterministic weighted undirected graph.
+    graph = adjacency_to_igraph(adjacency, data.shape[0])
 
     # Perform Leiden clustering
     partition = la.find_partition(
         graph=graph,
         partition_type=partition_type,
         initial_membership=None,  # default
-        weights="weight",  # default: None
+        weights="weight",  # connectivity weights
         n_iterations=n_iterations,
         max_comm_size=0,
         seed=42,

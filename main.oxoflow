@@ -19,8 +19,9 @@ author = "oxo-flow-community"
 #   combination is an explicit rule (rule names carry the combination).
 # - scripts/ are the upstream scripts with the snakemake-object access block
 #   replaced by CLI arguments, plus the small robustness/determinism fixes
-#   documented in README porting notes 8-12 (metadata lists, deterministic
-#   sampling, TOPSIS column validation, kNN source rows, clustree strings).
+#   documented in README porting notes 8-13 (metadata lists, deterministic
+#   sampling, TOPSIS non-finite handling, fuzzy-connectivity Leiden graph,
+#   feature-list parsing, directory-output cleanup, clustree strings).
 
 [config]
 # RESOURCES (upstream config: mem/threads; recorded defaults — actual limits
@@ -70,9 +71,10 @@ umap_diagnostics = 1
 heatmap_hclust_method = "complete"
 heatmap_n_observations = 1
 heatmap_n_features = 0.5
-# LEIDEN (upstream leiden: metric euclidean / n_neighbors 15 -> 6 rules)
-leiden_metric = "euclidean"
-leiden_n_neighbors = 15
+# LEIDEN (upstream leiden: metric euclidean / n_neighbors 15 -> 6 rules).
+# This port has one UMAP kNN graph, so Leiden paths/args use the same
+# umap_metric / umap_n_neighbors keys (upstream requires Leiden graph
+# parameters to be a subset of the UMAP graph parameters).
 leiden_n_iterations = 2
 # CLUSTREE
 clustree_count_filter = 0
@@ -252,11 +254,11 @@ conda = "envs/umap_leiden.yaml"
 name = "leiden_RBConfigurationVertexPartition_0p5"
 input = [
     "{config.data_dir}/{sample}_data.csv",
-    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.leiden_metric}_{config.leiden_n_neighbors}_graph.pickle",
+    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.umap_metric}_{config.umap_n_neighbors}_graph.pickle",
 ]
-output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_RBConfigurationVertexPartition_0.5_clustering.csv"]
+output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_0.5_clustering.csv"]
 description = "Leiden clustering (RBConfigurationVertexPartition, resolution 0.5)"
-script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.leiden_metric} --n-neighbors {config.leiden_n_neighbors} --partition-type RBConfigurationVertexPartition --resolution 0.5 --n-iterations {config.leiden_n_iterations}"
+script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.umap_metric} --n-neighbors {config.umap_n_neighbors} --partition-type RBConfigurationVertexPartition --resolution 0.5 --n-iterations {config.leiden_n_iterations}"
 [rules.environment]
 conda = "envs/umap_leiden.yaml"
 
@@ -264,11 +266,11 @@ conda = "envs/umap_leiden.yaml"
 name = "leiden_RBConfigurationVertexPartition_1"
 input = [
     "{config.data_dir}/{sample}_data.csv",
-    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.leiden_metric}_{config.leiden_n_neighbors}_graph.pickle",
+    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.umap_metric}_{config.umap_n_neighbors}_graph.pickle",
 ]
-output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_RBConfigurationVertexPartition_1_clustering.csv"]
+output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_1_clustering.csv"]
 description = "Leiden clustering (RBConfigurationVertexPartition, resolution 1)"
-script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.leiden_metric} --n-neighbors {config.leiden_n_neighbors} --partition-type RBConfigurationVertexPartition --resolution 1 --n-iterations {config.leiden_n_iterations}"
+script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.umap_metric} --n-neighbors {config.umap_n_neighbors} --partition-type RBConfigurationVertexPartition --resolution 1 --n-iterations {config.leiden_n_iterations}"
 [rules.environment]
 conda = "envs/umap_leiden.yaml"
 
@@ -276,11 +278,11 @@ conda = "envs/umap_leiden.yaml"
 name = "leiden_RBConfigurationVertexPartition_1p5"
 input = [
     "{config.data_dir}/{sample}_data.csv",
-    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.leiden_metric}_{config.leiden_n_neighbors}_graph.pickle",
+    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.umap_metric}_{config.umap_n_neighbors}_graph.pickle",
 ]
-output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_RBConfigurationVertexPartition_1.5_clustering.csv"]
+output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_1.5_clustering.csv"]
 description = "Leiden clustering (RBConfigurationVertexPartition, resolution 1.5)"
-script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.leiden_metric} --n-neighbors {config.leiden_n_neighbors} --partition-type RBConfigurationVertexPartition --resolution 1.5 --n-iterations {config.leiden_n_iterations}"
+script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.umap_metric} --n-neighbors {config.umap_n_neighbors} --partition-type RBConfigurationVertexPartition --resolution 1.5 --n-iterations {config.leiden_n_iterations}"
 [rules.environment]
 conda = "envs/umap_leiden.yaml"
 
@@ -288,11 +290,11 @@ conda = "envs/umap_leiden.yaml"
 name = "leiden_RBConfigurationVertexPartition_2"
 input = [
     "{config.data_dir}/{sample}_data.csv",
-    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.leiden_metric}_{config.leiden_n_neighbors}_graph.pickle",
+    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.umap_metric}_{config.umap_n_neighbors}_graph.pickle",
 ]
-output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_RBConfigurationVertexPartition_2_clustering.csv"]
+output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_2_clustering.csv"]
 description = "Leiden clustering (RBConfigurationVertexPartition, resolution 2)"
-script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.leiden_metric} --n-neighbors {config.leiden_n_neighbors} --partition-type RBConfigurationVertexPartition --resolution 2 --n-iterations {config.leiden_n_iterations}"
+script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.umap_metric} --n-neighbors {config.umap_n_neighbors} --partition-type RBConfigurationVertexPartition --resolution 2 --n-iterations {config.leiden_n_iterations}"
 [rules.environment]
 conda = "envs/umap_leiden.yaml"
 
@@ -300,11 +302,11 @@ conda = "envs/umap_leiden.yaml"
 name = "leiden_RBConfigurationVertexPartition_4"
 input = [
     "{config.data_dir}/{sample}_data.csv",
-    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.leiden_metric}_{config.leiden_n_neighbors}_graph.pickle",
+    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.umap_metric}_{config.umap_n_neighbors}_graph.pickle",
 ]
-output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_RBConfigurationVertexPartition_4_clustering.csv"]
+output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_4_clustering.csv"]
 description = "Leiden clustering (RBConfigurationVertexPartition, resolution 4)"
-script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.leiden_metric} --n-neighbors {config.leiden_n_neighbors} --partition-type RBConfigurationVertexPartition --resolution 4 --n-iterations {config.leiden_n_iterations}"
+script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.umap_metric} --n-neighbors {config.umap_n_neighbors} --partition-type RBConfigurationVertexPartition --resolution 4 --n-iterations {config.leiden_n_iterations}"
 [rules.environment]
 conda = "envs/umap_leiden.yaml"
 
@@ -313,11 +315,11 @@ conda = "envs/umap_leiden.yaml"
 name = "leiden_ModularityVertexPartition_NA"
 input = [
     "{config.data_dir}/{sample}_data.csv",
-    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.leiden_metric}_{config.leiden_n_neighbors}_graph.pickle",
+    "{config.result_path}/unsupervised_analysis/{sample}/UMAP/UMAP_{config.umap_metric}_{config.umap_n_neighbors}_graph.pickle",
 ]
-output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_ModularityVertexPartition_NA_clustering.csv"]
+output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_ModularityVertexPartition_NA_clustering.csv"]
 description = "Leiden clustering (ModularityVertexPartition)"
-script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.leiden_metric} --n-neighbors {config.leiden_n_neighbors} --partition-type ModularityVertexPartition --resolution NA --n-iterations {config.leiden_n_iterations}"
+script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {output} --samples-by-features {config.samples_by_features} --metric {config.umap_metric} --n-neighbors {config.umap_n_neighbors} --partition-type ModularityVertexPartition --resolution NA --n-iterations {config.leiden_n_iterations}"
 [rules.environment]
 conda = "envs/umap_leiden.yaml"
 
@@ -327,12 +329,12 @@ conda = "envs/umap_leiden.yaml"
 name = "aggregate_clustering_results"
 input = ["{config.data_dir}/{sample}_labels.csv"]
 expand_inputs = [
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_RBConfigurationVertexPartition_0.5_clustering.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_RBConfigurationVertexPartition_1_clustering.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_RBConfigurationVertexPartition_1.5_clustering.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_RBConfigurationVertexPartition_2_clustering.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_RBConfigurationVertexPartition_4_clustering.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.leiden_metric}_{config.leiden_n_neighbors}_ModularityVertexPartition_NA_clustering.csv", variables = { sample = "config.samples_list" } },
+    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_0.5_clustering.csv", variables = { sample = "config.samples_list" } },
+    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_1_clustering.csv", variables = { sample = "config.samples_list" } },
+    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_1.5_clustering.csv", variables = { sample = "config.samples_list" } },
+    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_2_clustering.csv", variables = { sample = "config.samples_list" } },
+    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_4_clustering.csv", variables = { sample = "config.samples_list" } },
+    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_ModularityVertexPartition_NA_clustering.csv", variables = { sample = "config.samples_list" } },
 ]
 output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_clusterings.csv"]
 description = "Aggregate per-method clustering results"

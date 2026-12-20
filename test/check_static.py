@@ -142,6 +142,38 @@ def env_dependencies(path):
     return deps
 
 
+def pin_entries(path):
+    """Parse an upstream conda @EXPLICIT pin file into (channel, pkg, ver, build)."""
+    entries = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line.startswith("https://"):
+            continue
+        m = re.match(
+            r"https://conda\.anaconda\.org/([^/]+)/([^/]+)/(.+?)(?:#[0-9a-f]+)?$",
+            line,
+        )
+        if not m:
+            return None
+        channel, _platform, filename = m.groups()
+        mm = re.match(r"(.+)-([^-]+)-([^-]+)\.(?:conda|tar\.bz2)$", filename)
+        if not mm:
+            return None
+        entries.append((channel,) + mm.groups())
+    return entries
+
+
+def env_yaml_entries(deps):
+    """Parse full channel::name=version=build dependency lines."""
+    entries = []
+    for dep in deps:
+        m = re.match(r"^([A-Za-z0-9_.-]+)::([A-Za-z0-9_.-]+)=([^=]+)=([^=]+)$", dep)
+        if not m:
+            return None
+        entries.append(m.groups())
+    return entries
+
+
 def plan_count(output):
     m = re.search(r"would run:\s*(\d+)", output)
     if m:
@@ -219,8 +251,7 @@ def run_static_checks():
         "umap_metric": "euclidean", "umap_n_neighbors": 15, "umap_min_dist": 0.1,
         "umap_densmap": 1, "umap_connectivity": 1, "umap_diagnostics": 1,
         "heatmap_hclust_method": "complete", "heatmap_n_observations": 1,
-        "heatmap_n_features": 0.5, "leiden_metric": "euclidean",
-        "leiden_n_neighbors": 15, "leiden_n_iterations": 2,
+        "heatmap_n_features": 0.5, "leiden_n_iterations": 2,
         "clustree_count_filter": 0, "clustree_prop_filter": 0.1,
         "clustree_layout": "tree", "clustree_categorical_label_option": "majority",
         "clustree_numerical_aggregation_option": "mean",
@@ -286,15 +317,30 @@ def run_static_checks():
 
     env_files = sorted(p.name for p in (ROOT / "envs").glob("*.yaml"))
     check(len(env_files) == 7, "expected 7 conda env specs, found %d" % len(env_files))
+    pin_files = sorted(p.name for p in (ROOT / "envs").glob("*.linux-64.pin.txt"))
+    check(len(pin_files) == 7, "expected 7 bundled linux-64 pin files, found %d" % len(pin_files))
     env_pins = {}
     for fname in env_files:
         deps = env_dependencies(ROOT / "envs" / fname)
         check(bool(deps), "envs/%s has no dependencies" % fname)
+        entries = env_yaml_entries(deps)
+        check(entries is not None,
+              "envs/%s contains an unpinned/malformed dependency (need channel::name=version=build)"
+              % fname)
+        pin_path = ROOT / "envs" / (fname[:-5] + ".linux-64.pin.txt")
+        check(pin_path.is_file(), "missing pin file for envs/%s: %s" % (fname, pin_path))
+        if pin_path.is_file():
+            expected = pin_entries(pin_path)
+            check(expected is not None, "cannot parse pin file %s" % pin_path)
+            check(entries == expected,
+                  "envs/%s is not the exact bundled linux-64 closure from %s"
+                  % (fname, pin_path.name))
+            check(len(deps) > 50,
+                  "envs/%s pin closure looks incomplete (%d packages)" % (fname, len(deps)))
         for dep in deps:
-            check(re.match(r"^[A-Za-z0-9_.-]+=[^=]+$", dep) is not None,
-                  "unpinned/malformed dependency in envs/%s: %s" % (fname, dep))
-            pkg, ver = dep.split("=", 1)
-            env_pins.setdefault(pkg, set()).add(ver)
+            if entries is not None:
+                pkg = dep.split("::", 1)[-1].split("=", 1)[0]
+                env_pins.setdefault(pkg, set()).add(dep)
 
     no_env = []
     referenced_envs = set()

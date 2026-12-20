@@ -23,8 +23,9 @@ args <- commandArgs(trailingOnly = TRUE)
 do_BIC <- function(x) {
   # Check if there are at least two unique values in the column
   if (length(unique(x)) < 2) {
-    # Return Inf if there's only one unique value
-    return(Inf)
+    # A single-cluster BIC is undefined. Return NA (not Inf): downstream
+    # TOPSIS cannot normalise Inf and drops incomplete rows explicitly.
+    return(NA_real_)
   } else {
     # Perform BIC calculation if there are two or more unique values
     return(BIC(lm(data_mtx[, i] ~ as.factor(x))))
@@ -155,7 +156,7 @@ if (internal_index %in% c("Silhouette", "Calinski_Harabasz", "C_index", "Davies_
   indices_df$AIC <- AIC_sum
 } else if (internal_index == "BIC") {
   ### determine indices using BIC on top PC of PCA
-  BIC_sum <- rep(0L, ncol(clusterings))
+  BIC_sum <- rep(0.0, ncol(clusterings))
 
   for (i in 1:ncol(pca)) {
     #         BIC_sum <- BIC_sum + unlist(apply(clusterings,2,function(x) BIC(lm(data_mtx[,i]~as.factor(x)))))*pca_var[i,1] # crashed in case of only 1 cluster

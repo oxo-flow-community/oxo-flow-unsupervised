@@ -203,7 +203,7 @@ if (content == "default" | content == "custom") {
     limitsize = FALSE,
   )
 } else {
-  dir.create(plot_path, recursive = TRUE)
+  reset_output_dir(plot_path)
   # generate & save metadata/features plots
   for (col in colnames(metadata)) {
     clustree_final <- plot_clustree(data, col)

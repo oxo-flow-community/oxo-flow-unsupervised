@@ -29,7 +29,7 @@ if (type == "external") {
 }
 
 # make result directory
-dir.create(plot_path, recursive = TRUE)
+reset_output_dir(plot_path)
 
 # heatmaps <- list()
 

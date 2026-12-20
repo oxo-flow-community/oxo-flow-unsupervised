@@ -35,7 +35,7 @@ size <- as.numeric(get_arg(args, "--size")) # 0.5
 alpha <- as.numeric(get_arg(args, "--alpha")) # 1
 coord_fixed_flag <- if (as.integer(get_arg(args, "--coord-fixed")) == 1) TRUE else FALSE
 
-dir.create(plot_path, recursive = TRUE)
+reset_output_dir(plot_path)
 
 ### load data
 data <- data.frame(fread(file.path(data_path), header = TRUE), row.names = 1)[, 1:2]

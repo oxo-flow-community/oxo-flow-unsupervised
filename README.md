@@ -11,8 +11,8 @@
 
 > ⇄ Official port of [`epigen/unsupervised_analysis`](https://github.com/epigen/unsupervised_analysis) @ `v4.0.2` — same tools, same versions, same commands. Part of the [oxo-flow-community catalog](https://oxo-flow-community.github.io/).
 
-Point this workflow at one or more omics matrices (each with an optional
-metadata table) and it runs the full unsupervised-analysis path: PCA and
+Point this workflow at one or more omics matrices (each with a required
+metadata/labels table) and it runs the full unsupervised-analysis path: PCA and
 UMAP/densMAP embeddings (2D and 3D), distance matrices, hierarchical
 clustering heatmaps, Leiden clustering across partition types and
 resolutions, clustree analysis, external and internal cluster validation
@@ -55,21 +55,25 @@ cd oxo-flow-unsupervised
 
 - **Reference data**: no genome, index, or reference files are needed — the
   inputs are the omics matrices themselves. For each sample provide a matrix
-  CSV (`{config.data_dir}/{sample}_data.csv`) and, optionally, a labels CSV
-  (`{config.data_dir}/{sample}_labels.csv`), and list the sample in
-  `[[sample_groups]]`. The upstream-style `config/annotation.csv` points at
-  the committed fixtures and is copied by `annot_export` as provenance.
+  CSV (`{config.data_dir}/{sample}_data.csv`) and a required labels/metadata
+  CSV (`{config.data_dir}/{sample}_labels.csv`; the upstream `metadata`
+  annotation field feeds clustering metadata, validation and plots), and list
+  the sample in `[[sample_groups]]`. The upstream-style `config/annotation.csv`
+  points at the committed fixtures and is copied by `annot_export` as
+  provenance.
   Default inputs are real sklearn `digits` data (1797 samples x 64 features)
   committed under `test/fixtures/`, so the workflow runs out of the box.
 - **Compute**: up to 2 CPUs and 32 GB RAM per rule (defaults `threads = 2`,
   `mem_mb = 32000`); 7 plotting rules use 8 GB. Lower limits are fine for the
   bundled digits dataset.
-- **Tools**: conda environments with pinned versions. 60 of the 61 rules pin
-  one of the 7 environments committed under `envs/` (e.g. `scikit-learn=1.3.0`,
-  `leidenalg=0.10.1`, `r-ggplot2=3.3.6`); oxo-flow creates these with
-  conda/mamba on first run, so a conda (or mamba/micromamba) installation is
-  required. The remaining rule (`annot_export`, a file copy) needs no
-  environment.
+- **Tools**: conda environments with exact pinned closures. 60 of the 61 rules
+  pin one of the 7 environments committed under `envs/`; each `envs/*.yaml`
+  carries the exact linux-64 closure (all transitive packages pinned to
+  `channel::name=version=build`) ported from upstream's
+  `workflow/envs/*.linux-64.pin.txt` files (bundled beside the YAMLs).
+  oxo-flow creates these with conda/mamba on first run, so a conda (or
+  mamba/micromamba) installation is required. The remaining rule
+  (`annot_export`, a file copy) needs no environment.
 
 ## Usage
 
@@ -107,7 +111,7 @@ drive rule paths/arguments can be overridden with
 | `umap_metric` / `umap_n_neighbors` / `umap_min_dist` | `euclidean` / `15` / `0.1` | `umap.metrics[0]` / `umap.n_neighbors[0]` / `umap.min_dist[0]` |
 | `umap_densmap` / `umap_connectivity` / `umap_diagnostics` | `1` / `1` / `1` | `umap.densmap` / `umap.connectivity` / `umap.diagnostics` |
 | `heatmap_hclust_method` / `heatmap_n_observations` / `heatmap_n_features` | `complete` / `1` / `0.5` | `heatmap.hclust_methods[0]` / `heatmap.n_observations` / `heatmap.n_features` |
-| `leiden_metric` / `leiden_n_neighbors` / `leiden_n_iterations` | `euclidean` / `15` / `2` | `leiden.metrics[0]` / `leiden.n_neighbors[0]` / `leiden.n_iterations` |
+| `leiden_n_iterations` | `2` | `leiden.n_iterations` |
 | `clustree_*` | `0` / `0.1` / `tree` / `majority` / `mean` | `clustree.*` |
 | `sample_proportion` | `1` | `sample_proportion` |
 | `metadata_of_interest` | `["target"]` | `metadata_of_interest` |
@@ -121,6 +125,12 @@ this port and are **not** read by rule commands: `threads`/`mem_mb` apply via
 `umap_connectivity` and `umap_diagnostics` name the upstream switches whose
 rule sets are always present as explicit rules (see porting notes 2 and 5).
 Change resources or remove rules in `main.oxoflow` to alter them.
+
+Leiden clustering consumes the single UMAP kNN graph built by this port, so
+its graph metric and neighbor count are `umap_metric` / `umap_n_neighbors`
+(upstream requires Leiden graph parameters to be a subset of the UMAP graph
+parameters). There are no separate `leiden_metric` / `leiden_n_neighbors`
+configuration keys.
 
 `metadata_of_interest` follows the upstream contract: the PCA pairs plot and
 the ComplexHeatmap annotation use the **first** listed metadata column (the
@@ -210,13 +220,14 @@ of the default-parameter path is executed, none are stubbed):
 3. **Snakemake runtime object**: all scripts read their inputs/outputs/params
    as CLI arguments instead of the `snakemake` global. The analysis logic
    follows upstream with small robustness and determinism fixes documented in
-   notes 8-12: metadata-list parsing and empty-list guards in the R scripts
+   notes 8-13: metadata-list parsing and empty-list guards in the R scripts
    (note 8), locale-independent deterministic sampling in
    `validation_internal.R` (note 9), TOPSIS column validation/alignment in
    `mcdm_topsis.py` (note 10), string-name aggregation resolution in
-   `clustree.R` (note 11), and explicit kNN source rows plus input validation
-   in `leiden_cluster.py` (note 12). R scripts share `scripts/args.R` for
-   `--flag value` parsing.
+   `clustree.R` (note 11), fuzzy-connectivity kNN graph construction in
+   `leiden_cluster.py` (note 12), and non-finite-index/directory-output
+   handling (note 13). R scripts share `scripts/args.R` for `--flag value`
+   parsing.
 4. **Aggregation rules**: upstream `run:` blocks were ported to Python
    scripts with identical logic.
 5. **Memory/threads**: upstream `mem: 32000` / `threads: 2` defaults become
@@ -225,18 +236,23 @@ of the default-parameter path is executed, none are stubbed):
    `[config]` keys are recorded defaults only and are not substituted into
    rule resources; edit `[defaults]` / `[rules.resources]` to change limits.
 6. **Environment**: each rule pins the same conda environment as upstream
-   (7 environments, copied verbatim from `workflow/envs/`).
-   `test/check_static.py` checks the direct dependency pins statically; no
-   exhaustive conda solve is performed or claimed by the test suite, and the
-   specs are unchanged from upstream.
+   (7 environments under `envs/`). The environment YAMLs carry the exact
+   linux-64 package closure from upstream's bundled
+   `workflow/envs/<name>.linux-64.pin.txt` files (every transitive package is
+   pinned to `channel::name=version=build`; those pin files are committed
+   alongside the YAMLs for provenance/audit). `test/check_static.py` verifies
+   that each YAML matches its pin file exactly and rejects unpinned
+   dependencies; the exact closure removes unpinned solve drift.
 7. **Boolean gate instead of list gate**: upstream runs `plot_dimred_features`
    only when `len(features_to_plot) > 0`; the oxo-flow `when` evaluator
    compares scalar config values (booleans, numbers, strings), not arrays, so
    the port carries the gate on `config.plot_dimred_features` (default
    `false`, matching the upstream default of an empty `features_to_plot`).
-   Enable it together with a non-empty `features_to_plot` — the plotting
-   script then uses the requested features, or falls back to the first 10
-   columns when the requested features are absent.
+   Enable it together with a non-empty `features_to_plot`. The script accepts
+   both the engine's space-separated list rendering and comma-separated
+   values, preserves the requested order, and fails closed if any requested
+   feature is absent from the matrix; an empty list retains the upstream
+   default of using the first 10 data columns.
 8. **List-valued CLI parameters**: oxo-flow renders list config values as
    space-separated tokens. `scripts/args.R` collects all values after a flag
    (and also accepts comma-separated values), so multi-column
@@ -261,19 +277,30 @@ of the default-parameter path is executed, none are stubbed):
     benefit; C_index, Davies_Bouldin, BIC = cost), matching the upstream
     vector `[1, 1, 1, -1, -1, -1]`. Reordered inputs are aligned to the
     canonical order; missing, unknown or duplicate columns fail closed.
+    Rows containing NaN or `±Inf` are dropped with a stderr warning before
+    min-max TOPSIS normalization (see note 13).
 11. **clustree aggregation functions**: `node_colour_aggr` /
     `node_label_aggr` are passed as function names (upstream verbatim).
     Pinned `r-clustree=0.5.0` resolves these names with `match.fun` from the
     script's top-level `numerical_aggregation` / `categorical_labeler`
     functions; runtime tests generate numeric- and categorical-metadata
     clustree plots to verify the strings resolve.
-12. **Leiden kNN adjacency source rows**: `leiden_cluster.py` constructs
-    adjacency rows with `np.repeat(np.arange(n_obs), n_neighbors)` instead of
-    `np.repeat(knn_indices[:, 0], n_neighbors)`, making each row's source node
-    explicit even when the first neighbor column is not the node itself
-    (upstream relies on `umap-learn`/`pynndescent` placing each point first).
-    The result is identical when that self-first invariant holds; shape and
-    index-range validation fail closed.
+12. **Leiden connectivity graph**: upstream's precomputed kNN branch passed
+    `knn_dists` directly to Leiden as edge weights, so farther neighbors had
+    larger weights than closer ones. `leiden_cluster.py` now builds the UMAP
+    fuzzy-simplicial connectivities (`fuzzy_simplicial_set` with the same
+    `set_op_mix_ratio=1.0` / `local_connectivity=1.0` settings as UMAP's
+    small-data `graph_`) from the precomputed kNN distances, deduplicates the
+    symmetric edge list and passes similarity weights (closer neighbors =
+    stronger edges) to Leiden. `knn_to_adj` keeps the explicit source-row
+    handling and fails closed on malformed shapes/indices/negative weights.
+13. **Non-finite internal indices and directory outputs**: single-cluster BIC
+    is undefined, so `validation_internal.R` emits `NA` (not `Inf`);
+    `mcdm_topsis.py` drops rows containing any NaN/`±Inf` index with a stderr
+    warning before TOPSIS and fails closed if no complete finite row remains.
+    Directory-valued plot outputs are cleared/recreated through
+    `reset_output_dir()` in `scripts/args.R` so reruns with changed
+    metadata/panels cannot leave stale PNGs.
 
 ### Remaining exclusions (with evidence)
 
@@ -317,10 +344,14 @@ table, rule structure, script CLI flags, env pins, digits fixture truth), and
 the behavioral tests in `test/test_audit_fixes.py` (TOPSIS index type
 validation and numeric ranking, kNN adjacency source rows, R list-argument
 parsing, deterministic internal-validation sampling, metadata-column
-contracts, clustree aggregation functions, and CI engine pinning) and must
-exit 0. Tests that need the pinned scientific runtimes (pymcdm/R packages)
-skip with a message when those are not on the default path; run them with the
-matching environments to execute every optional test.
+contracts, clustree aggregation functions, and CI engine pinning), and the
+G4 scientific-audit regression tests in `test/test_g4_fixes.py`
+(fuzzy-connectivity Leiden weights, feature-list parsing/order/fail-closed
+behavior, single-cluster BIC/TOPSIS non-finite handling, exact environment
+closures, output-directory cleanup, and docs contracts), and must exit 0.
+Tests that need the pinned scientific runtimes (numpy/scipy/pandas/pymcdm/R
+packages) skip with a message when those are not on the default path; run
+them with the matching environments to execute every optional test.
 
 ## License
 
