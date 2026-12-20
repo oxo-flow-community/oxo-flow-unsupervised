@@ -49,4 +49,7 @@ echo "==> offline static regression checks (metadata, config/docs, rules, fixtur
 echo "==> behavioral nit tests (stdlib; optional pinned R/Python runtimes when available)"
 "$PYTHON" test/test_audit_fixes.py
 
+echo "==> G4 scientific-audit regression tests (connectivities, feature list, TOPSIS, env closure)"
+"$PYTHON" test/test_g4_fixes.py
+
 echo "PASS"

@@ -71,3 +71,32 @@ resolve_single_metadata_col <- function(args, flag, plot_label) {
   }
   if (length(vals) == 0) NULL else vals[1]
 }
+
+# Remove and recreate a directory-valued rule output so reruns cannot leave
+# stale plots from a previous parameter/metadata set. Refuse unsafe targets
+# (empty, root, home, current working directory).
+reset_output_dir <- function(path) {
+  if (is.null(path) || !nzchar(path)) {
+    stop("empty output directory path")
+  }
+  target <- normalizePath(path, winslash = "/", mustWork = FALSE)
+  unsafe <- c(
+    normalizePath("/", winslash = "/", mustWork = FALSE),
+    normalizePath(getwd(), winslash = "/", mustWork = FALSE),
+    normalizePath(path.expand("~"), winslash = "/", mustWork = FALSE)
+  )
+  if (target %in% unsafe) {
+    stop("refusing to clear unsafe output directory: ", path)
+  }
+  if (dir.exists(path) || file.exists(path)) {
+    unlink(path, recursive = TRUE, force = TRUE)
+    if (dir.exists(path) || file.exists(path)) {
+      stop("could not clear output directory: ", path)
+    }
+  }
+  dir.create(path, recursive = TRUE, showWarnings = FALSE)
+  if (!dir.exists(path)) {
+    stop("could not create output directory: ", path)
+  }
+  invisible(path)
+}

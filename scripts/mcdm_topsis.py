@@ -3,6 +3,7 @@
 #### libraries
 import argparse
 import os
+import sys
 
 #### configurations
 
@@ -53,6 +54,22 @@ def topsis_types(columns):
     return [INDEX_TYPES[col] for col in order]
 
 
+def drop_nonfinite_rows(indices):
+    """Drop rows containing NaN/inf/-inf; return (clean_frame, dropped_labels).
+
+    Single-cluster BIC is undefined (validation_internal.R emits NA) and an
+    upstream/legacy file could still contain Inf.  Non-finite values must not
+    reach min-max TOPSIS normalisation (Inf - Inf -> NaN).
+    """
+    import numpy as np
+    import pandas as pd
+
+    numeric = indices.apply(pd.to_numeric, errors="coerce")
+    finite_mask = np.isfinite(numeric.to_numpy(dtype=float)).all(axis=1)
+    dropped = list(indices.index[~finite_mask])
+    return indices.loc[finite_mask].copy(), dropped
+
+
 def rank_internal_indices(indices_paths, indices_ranked_path):
     """Load per-index CSVs, validate columns, rank with TOPSIS, write CSV."""
     import numpy as np
@@ -66,14 +83,19 @@ def rank_internal_indices(indices_paths, indices_ranked_path):
 
     indices = pd.concat(idx_dfs, axis=1)
 
-    # remove rows with NA
-    indices = indices.dropna()
-
     # align columns to the canonical order used by INDEX_TYPES (fails closed
     # on missing/unknown/duplicate columns)
     indices = indices.loc[:, validate_and_align_columns(indices.columns)]
+
+    # remove rows with NA or non-finite values (e.g. single-cluster BIC)
+    indices, dropped = drop_nonfinite_rows(indices)
+    if dropped:
+        sys.stderr.write(
+            "[mcdm_topsis] dropping %d row(s) with non-finite index values: %s\n"
+            % (len(dropped), ", ".join(str(x) for x in dropped))
+        )
     if indices.empty:
-        raise ValueError("no complete rows remain after dropping rows with NA")
+        raise ValueError("no complete finite rows remain after dropping NA/non-finite rows")
 
     # perform TOPSIS
 
