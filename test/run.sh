@@ -52,4 +52,7 @@ echo "==> behavioral nit tests (stdlib; optional pinned R/Python runtimes when a
 echo "==> G4 scientific-audit regression tests (connectivities, feature list, TOPSIS, env closure)"
 "$PYTHON" test/test_g4_fixes.py
 
+echo "==> multi-sample per-sample aggregation tests (engine debug DAG + executed scripts)"
+OXO="$OXO" "$PYTHON" test/test_multi_sample.py
+
 echo "PASS"
