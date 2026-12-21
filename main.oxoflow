@@ -324,17 +324,22 @@ script = "scripts/leiden_cluster.py --data {input[0]} --graph {input[1]} --out {
 conda = "envs/umap_leiden.yaml"
 
 # upstream rule: aggregate_clustering_results (per-method aggregation; input[0]
-# = metadata is declared but unused upstream — mirrored here)
+# = metadata is declared but unused upstream — mirrored here).
+# All inputs use the rule's own {sample} wildcard so each sample instance
+# depends only on that sample's six Leiden outputs. Do not bind
+# sample = "config.samples_list" here: an explicit expand_inputs variable
+# overrides per-instance wildcard expansion and would fan every instance over
+# all samples (mixing columns across samples).
 [[rules]]
 name = "aggregate_clustering_results"
-input = ["{config.data_dir}/{sample}_labels.csv"]
-expand_inputs = [
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_0.5_clustering.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_1_clustering.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_1.5_clustering.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_2_clustering.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_4_clustering.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_ModularityVertexPartition_NA_clustering.csv", variables = { sample = "config.samples_list" } },
+input = [
+    "{config.data_dir}/{sample}_labels.csv",
+    "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_0.5_clustering.csv",
+    "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_1_clustering.csv",
+    "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_1.5_clustering.csv",
+    "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_2_clustering.csv",
+    "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_RBConfigurationVertexPartition_4_clustering.csv",
+    "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_{config.umap_metric}_{config.umap_n_neighbors}_ModularityVertexPartition_NA_clustering.csv",
 ]
 output = ["{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_clusterings.csv"]
 description = "Aggregate per-method clustering results"
@@ -343,12 +348,11 @@ script = "scripts/aggregate_clustering.py --inputs {input} --out {output}"
 conda = "envs/plotly.yaml"
 
 # upstream rule: aggregate_all_clustering_results (across methods; default
-# path: Leiden only)
+# path: Leiden only). Per-sample wildcard input (see note above).
 [[rules]]
 name = "aggregate_all_clustering_results"
-input = []
-expand_inputs = [
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_clusterings.csv", variables = { sample = "config.samples_list" } },
+input = [
+    "{config.result_path}/unsupervised_analysis/{sample}/Leiden/Leiden_clusterings.csv",
 ]
 output = ["{config.result_path}/unsupervised_analysis/{sample}/metadata_clusterings.csv"]
 description = "Aggregate clustering results across methods"
@@ -877,17 +881,18 @@ conda = "envs/clusterCrit.yaml"
 [rules.resources]
 memory = "32000M"
 
-# upstream rule: aggregate_rank_internal (TOPSIS MCDM ranking)
+# upstream rule: aggregate_rank_internal (TOPSIS MCDM ranking).
+# Per-sample wildcard inputs (canonical index order); no expand_inputs
+# variable override, so each sample instance reads only its own six indices.
 [[rules]]
 name = "aggregate_rank_internal"
-input = []
-expand_inputs = [
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_Silhouette.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_Calinski_Harabasz.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_Dunn.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_C_index.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_Davies_Bouldin.csv", variables = { sample = "config.samples_list" } },
-    { pattern = "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_BIC.csv", variables = { sample = "config.samples_list" } },
+input = [
+    "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_Silhouette.csv",
+    "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_Calinski_Harabasz.csv",
+    "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_Dunn.csv",
+    "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_C_index.csv",
+    "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_Davies_Bouldin.csv",
+    "{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_index_BIC.csv",
 ]
 output = ["{config.result_path}/unsupervised_analysis/{sample}/cluster_validation/internal_indices_ranked.csv"]
 description = "Rank internal cluster indices with TOPSIS (MCDM)"

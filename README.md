@@ -229,7 +229,13 @@ of the default-parameter path is executed, none are stubbed):
    handling (note 13). R scripts share `scripts/args.R` for `--flag value`
    parsing.
 4. **Aggregation rules**: upstream `run:` blocks were ported to Python
-   scripts with identical logic.
+   scripts with identical logic. All three per-sample aggregation rules
+   (`aggregate_clustering_results`, `aggregate_all_clustering_results`,
+   `aggregate_rank_internal`) declare their inputs with the rule's own
+   `{sample}` wildcard in `input`; no `expand_inputs` variable binding is
+   used, so each sample instance reads only that sample's files (an explicit
+   `variables = { sample = "config.samples_list" }` override would fan every
+   instance over all samples and mix rows/columns across samples).
 5. **Memory/threads**: upstream `mem: 32000` / `threads: 2` defaults become
    `[defaults]`; per-rule overrides match upstream (pca diagnostics and
    interactive plots 8000M, internal validation 2x). The `threads`/`mem_mb`
@@ -348,10 +354,15 @@ contracts, clustree aggregation functions, and CI engine pinning), and the
 G4 scientific-audit regression tests in `test/test_g4_fixes.py`
 (fuzzy-connectivity Leiden weights, feature-list parsing/order/fail-closed
 behavior, single-cluster BIC/TOPSIS non-finite handling, exact environment
-closures, output-directory cleanup, and docs contracts), and must exit 0.
-Tests that need the pinned scientific runtimes (numpy/scipy/pandas/pymcdm/R
-packages) skip with a message when those are not on the default path; run
-them with the matching environments to execute every optional test.
+closures, output-directory cleanup, and docs contracts), and the multi-sample
+per-sample aggregation tests in `test/test_multi_sample.py` (two-sample
+`oxo-flow debug` dependency isolation for every per-sample rule, executed
+script checks on two synthetic samples asserting per-sample rows/columns/
+values with no duplicates, and the duplicate-column failure when cross-sample
+inputs are mixed), and must exit 0. Tests that need the pinned scientific
+runtimes (numpy/scipy/pandas/pymcdm/R packages) skip with a message when those
+are not on the default path; run them with the matching environments to
+execute every optional test.
 
 ## License
 
