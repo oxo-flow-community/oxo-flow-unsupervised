@@ -113,8 +113,12 @@ provenance (it does not drive the rule graph).
 1. Put one matrix and one labels file per sample in a data directory (for
    example `data/sampleA_data.csv` and `data/sampleA_labels.csv`). The CSV
    layouts are described under [Input data contract](#input-data-contract).
-2. Edit `[[sample_groups]]` in `main.oxoflow` to list your sample IDs. This is
-   the sample fan-out and cannot be changed from the command line:
+2. Edit `[[sample_groups]]` in `main.oxoflow` to list your sample IDs. This
+   declaration is the sample fan-out. It cannot be replaced by a scalar
+   `[config]` override, but the declared set can be replaced from the command
+   line with a samplesheet (`--samples @sheet.csv`, columns `name` and
+   `samples`, sample IDs comma-separated in one cell) or by setting
+   `[workflow] sample_groups_file = "sheet.csv"`:
 
    ```toml
    [[sample_groups]]
@@ -135,6 +139,11 @@ provenance (it does not drive the rule graph).
    oxo-flow dry-run main.oxoflow data_dir=data result_path=results
    oxo-flow run main.oxoflow data_dir=data result_path=results project_name=my_project
    ```
+
+   Note: `validate` reads the paths configured in `[config]` and does not
+   accept CLI overrides. After editing `[[sample_groups]]` in step 2, also set
+   `data_dir = "data"` in `[config]` (step 3) so validate is clean; otherwise
+   it exits 0 but warns about missing `test/fixtures/<sample>_*.csv` files.
 
 Because `samples_by_features` is a single global `[config]` key (upstream read
 it per annotation row), all samples in one run must use the same matrix
@@ -200,9 +209,11 @@ Contract rules:
   `metadata_of_interest` and compares every categorical metadata column.
 - `features_to_plot` (default `[]`) holds feature column names from the matrix
   (post-orientation). The two `plot_dimred_features_*` rules run only when
-  `plot_dimred_features = true`; when enabled, every requested feature must
-  exist in the matrix (the script fails closed otherwise); an empty list uses
-  the first 10 data columns.
+  `plot_dimred_features = true`, but `prep_feature_plot` runs
+  unconditionally and already validates the requested names against the
+  matrix: unknown feature names fail closed even when the gate is off. When
+  the gate is enabled every requested feature must exist in the matrix; an
+  empty list uses the first 10 data columns.
 - `samples_by_features` in `config/annotation.csv` is exported provenance only;
   the run reads the global `[config]` key.
 - Use simple IDs (letters, digits, `_`, `.`) with no leading/trailing spaces or
@@ -240,7 +251,7 @@ drive rule paths/arguments can be overridden with
 | `clustree_numerical_aggregation_option` | `mean` | `clustree.numerical_aggregation_option`; aggregation for numeric metadata |
 | `sample_proportion` | `1` | `sample_proportion`; fraction (0, 1] of PCA rows sampled for internal validation (`1` = all rows, no subsampling) |
 | `metadata_of_interest` | `["target"]` | `metadata_of_interest`; must name columns present in `{sample}_labels.csv`; first entry drives PCA pairs/heatmap annotation, all entries drive clustree custom/internal validation, and external validation compares every categorical metadata column |
-| `features_to_plot` | `[]` | `features_to_plot`; feature names to plot when `plot_dimred_features` is true (must exist in the matrix); empty list uses first 10 data columns |
+| `features_to_plot` | `[]` | `features_to_plot`; feature names to plot when `plot_dimred_features` is true (must exist in the matrix; `prep_feature_plot` validates them on every run, even when the gate is off); empty list uses first 10 data columns |
 | `plot_dimred_features` | `false` | port switch replacing upstream gate `len(features_to_plot) > 0` (see porting note 7); when true the two feature-plot rules run regardless of `features_to_plot` (empty list uses first 10 data columns); default false |
 | `coord_fixed` / `scatterplot2d_size` / `scatterplot2d_alpha` | `0` / `1` / `1` | `coord_fixed` / `scatterplot2d.size` / `scatterplot2d.alpha`; plot aspect lock (0/1), point size, point alpha |
 
@@ -305,8 +316,11 @@ Per-sample outputs are written below
    consistent clustering. `external_index_*.csv` compare clusterings against
    each categorical metadata column using AMI, ARI, FMI, Homogeneity,
    Completeness and V.
-4. `{sample}/PCA/PCA_*_var.csv` / `*_axes.csv` — explained variance per PC;
-   `UMAP/..._data.csv` and `densMAP/..._data.csv` hold coordinates.
+4. `{sample}/PCA/PCA_*_var.csv` holds the explained-variance ratio per PC
+   (one value per component) and `{sample}/PCA/*_axes.csv` the per-PC plot
+   axis labels (`PC<n> (<pct>%)`); the `UMAP`/`densMAP` `*_axes.csv` files
+   hold their coordinate-axis labels. `UMAP/..._data.csv` and
+   `densMAP/..._data.csv` hold coordinates.
 5. Open the plots: `PCA/plots`, `UMAP/plots`, `densMAP/plots`, `Heatmap/plots`,
    `clustree/default.png` / `custom.png`, and
    `cluster_validation/plots/{external,internal}`.
