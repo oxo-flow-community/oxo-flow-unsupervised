@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Behavioral tests for the live-audit nit fixes.
+"""Behavioral regression tests for the port's analysis-script fixes.
 
 Stdlib-only core assertions run everywhere. Tests that need the pinned
 scientific runtimes (pymcdm/numpy/pandas, Rscript packages) are skipped with a
 clear message when those are unavailable; run with the pinned environments to
 execute them (see README).
 
-Run from anywhere: python3 test/test_audit_fixes.py
+Run from anywhere: python3 test/test_behavioral_fixes.py
 """
 import csv
 import importlib.util

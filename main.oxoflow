@@ -1,6 +1,7 @@
 [workflow]
 name = "oxo-flow-unsupervised"
 version = "0.11.0"
+min_version = "0.36.1"  # tested with oxo-flow 0.36.1 (CI-pinned); report captions need >= 0.17.0
 description = "Unsupervised analyses of omics matrices: PCA, UMAP/densMAP embeddings, hierarchical clustering heatmaps, Leiden clustering, clustree and cluster validation. Port of epigen/unsupervised_analysis v4.0.2 (default parameters main path)."
 author = "oxo-flow-community"
 

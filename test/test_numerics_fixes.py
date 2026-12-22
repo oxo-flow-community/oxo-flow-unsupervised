@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Executed regression tests for the G4 scientific-audit fixes.
+"""Executed regression tests for scientific-numerics fixes.
 
 These tests are deliberately executable without the heavy scientific runtimes:
 pure parsing/selection helpers and source contracts run always; tests that
@@ -7,7 +7,7 @@ exercise NumPy/SciPy, R, or renderers skip with a clear message when the
 corresponding runtime is absent.  The optional runtime tests are the ones run
 with the pinned environments (see README).
 
-Run from anywhere: python3 test/test_g4_fixes.py
+Run from anywhere: python3 test/test_numerics_fixes.py
 """
 import csv
 import importlib.util
