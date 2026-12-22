@@ -217,6 +217,18 @@ def parse_readme_table(readme):
     return rows
 
 
+def parse_readme_csv_examples(readme):
+    """Return the parsed non-comment rows of every ```csv README example."""
+    examples = []
+    for block in re.findall(r"(?ms)^```csv\s*\n(.*?)^```\s*$", readme):
+        lines = [
+            line for line in block.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        examples.append(list(csv.reader(lines)))
+    return examples
+
+
 def run_static_checks():
     src = text("main.oxoflow")
     readme = text("README.md")
@@ -421,6 +433,68 @@ def run_static_checks():
           "plot_dimred_features default must remain false")
     check("default false" in readme,
           "README no longer documents plot_dimred_features default false")
+
+    # ---- corrected own-data / QC / feature-gate docs ------------------
+    check("no metadata columns appended" in readme
+          and "metadata is never appended" in readme,
+          "README must state metadata is not appended to metadata_clusterings.csv")
+    check("your metadata columns and every Leiden clustering column" not in readme,
+          "README falsely claims metadata_clusterings.csv contains metadata columns")
+    check("before metadata is appended" not in readme,
+          "README falsely claims metadata is appended to Leiden_clusterings.csv")
+    check("only when `plot_dimred_features = true` and `features_to_plot` is non-empty" not in readme,
+          "README states a false feature-plot gate requiring features_to_plot")
+    check("Enable `plot_dimred_features = true` with a non-empty" not in readme,
+          "README says a non-empty features_to_plot is required to run all rules")
+    check("Enable it together with a non-empty" not in readme,
+          "README porting note says a non-empty features_to_plot is required")
+    check("an empty `features_to_plot` defaults to the first 10 data columns" in readme,
+          "README Outputs table lacks the empty-features_to_plot fallback")
+    check("Enable `plot_dimred_features = true` to run all 61 rules" in readme,
+          "README run-all instruction does not gate only on plot_dimred_features")
+    check("for PCA/heatmap/validation (custom clustree" not in readme,
+          "README overstates the metadata_of_interest fallback for external validation")
+    check("External validation (`validation_external`) ignores" in readme
+          and "compares every categorical metadata column" in readme,
+          "README must state external validation uses every categorical metadata column")
+
+    # README CSV examples must be copy-paste-safe across pandas and R fread:
+    # no surrounding whitespace, and sbf=0 observation headers equal labels IDs.
+    csv_examples = parse_readme_csv_examples(readme)
+    check(len(csv_examples) == 3,
+          "expected 3 README CSV examples, found %d" % len(csv_examples))
+    for rows in csv_examples:
+        for row in rows:
+            for cell in row:
+                check(cell == cell.strip(),
+                      "README CSV example cell has surrounding whitespace: %r" % cell)
+    labels_examples = [r for r in csv_examples
+                       if r and r[0] == ["", "group", "batch"]]
+    sbf0_examples = [r for r in csv_examples
+                     if r and r[0] == ["", "sampleA", "sampleB"]]
+    check(len(labels_examples) == 1,
+          "README labels example header drifted: expected ['', 'group', 'batch']")
+    check(len(sbf0_examples) == 1,
+          "README samples_by_features=0 example header drifted: expected "
+          "['', 'sampleA', 'sampleB'] without spaces after commas")
+    if len(labels_examples) == 1 and len(sbf0_examples) == 1:
+        label_ids = [row[0] for row in labels_examples[0][1:]]
+        check(label_ids == ["sampleA", "sampleB"],
+              "README labels example row IDs drifted: %r" % label_ids)
+        check(sbf0_examples[0][0][1:] == label_ids,
+              "README samples_by_features=0 column IDs %r do not match labels IDs %r"
+              % (sbf0_examples[0][0][1:], label_ids))
+
+    req_text = " ".join(meta.get("installation", {}).get("requirements", []))
+    check("matrix first column = observation IDs" not in req_text,
+          "metadata requirements falsely say first column holds observation IDs for both orientations")
+    check("matrix first column = row IDs" in req_text
+          and "feature IDs when samples_by_features=0" in req_text,
+          "metadata requirements do not describe first-column IDs by orientation")
+    check("snakemake" not in meta.get("tags", []),
+          "metadata tags still contain inconsistent 'snakemake'")
+    check("Audit 2026-12-21 finding" not in text("test/test_multi_sample.py"),
+          "test/test_multi_sample.py still contains internal review wording")
 
     # ---- env_export fail-closed fallback ------------------------------
     env_exports = [b for b in blocks if rule_name(b).startswith("env_export_")]

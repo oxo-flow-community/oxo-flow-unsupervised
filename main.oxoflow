@@ -1,6 +1,7 @@
 [workflow]
 name = "oxo-flow-unsupervised"
 version = "0.11.0"
+min_version = "0.36.1"  # tested with oxo-flow 0.36.1 (CI-pinned); report captions need >= 0.17.0
 description = "Unsupervised analyses of omics matrices: PCA, UMAP/densMAP embeddings, hierarchical clustering heatmaps, Leiden clustering, clustree and cluster validation. Port of epigen/unsupervised_analysis v4.0.2 (default parameters main path)."
 author = "oxo-flow-community"
 
@@ -52,8 +53,8 @@ metadata_of_interest = ["target"]
 features_to_plot = []
 # FEATURE PLOTS: upstream runs plot_dimred_features only when
 # len(features_to_plot) > 0; the oxo-flow `when` evaluator compares
-# scalars, not arrays, so this boolean switch carries the gate (set it to
-# true together with a non-empty features_to_plot)
+# scalars, not arrays, so this boolean switch carries the gate (when
+# true, an empty features_to_plot uses the first 10 data columns)
 plot_dimred_features = false
 # PCA (upstream pca: svd_solver, n_components)
 pca_svd_solver = "auto"
@@ -367,7 +368,8 @@ conda = "envs/plotly.yaml"
 # upstream rule: plot_dimred_features (method = PCA, 2D) — per-feature
 # scatter plots. Upstream gates the content on len(features_to_plot) > 0
 # (default [] -> rule produces no output); the port carries the gate on
-# config.plot_dimred_features (see [config]).
+# config.plot_dimred_features (when true, empty features_to_plot uses the
+# first 10 data columns; see [config]).
 [[rules]]
 name = "plot_dimred_features_pca"
 when = "config.plot_dimred_features"

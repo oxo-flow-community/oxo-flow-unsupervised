@@ -9,7 +9,7 @@
 [![CI](https://github.com/oxo-flow-community/oxo-flow-unsupervised/actions/workflows/ci.yml/badge.svg)](https://github.com/oxo-flow-community/oxo-flow-unsupervised/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
-> ⇄ Official port of [`epigen/unsupervised_analysis`](https://github.com/epigen/unsupervised_analysis) @ `v4.0.2` — same tools, same versions, same commands. Part of the [oxo-flow-community catalog](https://oxo-flow-community.github.io/).
+> ⇄ Port of [`epigen/unsupervised_analysis`](https://github.com/epigen/unsupervised_analysis) @ `v4.0.2` — same tools and pinned versions; see [Porting notes and deviations](#porting-notes-and-deviations) and [Remaining exclusions](#remaining-exclusions-with-evidence) for the documented differences. Part of the [oxo-flow-community catalog](https://oxo-flow-community.github.io/).
 
 Point this workflow at one or more omics matrices (each with a required
 metadata/labels table) and it runs the full unsupervised-analysis path: PCA and
@@ -24,15 +24,20 @@ direct inspection or downstream use.
 
 ### 1. Install oxo-flow
 
-This workflow requires oxo-flow >= 0.12.0. The `report = "…"` caption
-annotations on 28 rules additionally need **>= 0.17.0** (the rule-captions
-report section) and are ignored by older engines.
+Tested with **oxo-flow v0.36.1**, which is the release pinned (with SHA-256)
+in CI and in the install command below. This port declares
+`min_version = 0.36.1` in `main.oxoflow`. The `report = "…"` caption
+annotations on 28 rules need **>= 0.17.0** (the rule-captions report section);
+older engines are not supported for this port.
 
 Recommended — release binary (Linux x86_64):
 
 ```bash
-curl -fL -o oxo-flow.tar.gz https://github.com/Traitome/oxo-flow/releases/latest/download/oxo-flow-latest-x86_64-unknown-linux-gnu.tar.gz
+curl -fL -o oxo-flow.tar.gz \
+  https://github.com/Traitome/oxo-flow/releases/download/v0.36.1/oxo-flow-v0.36.1-x86_64-unknown-linux-gnu.tar.gz
+echo "bd5bd067a211aea105c5c8ddb33ab4e17fa243f7a1b9669b13aed504775b158f  oxo-flow.tar.gz" | sha256sum -c -
 tar xzf oxo-flow.tar.gz && sudo mv oxo-flow /usr/local/bin/
+oxo-flow --version   # expect 0.36.1
 ```
 
 Alternatively via conda:
@@ -41,8 +46,9 @@ Alternatively via conda:
 conda install -c bioconda oxo-flow-cli
 ```
 
-Note that the conda package may lag behind releases; binaries for other
-platforms are on the [releases page](https://github.com/Traitome/oxo-flow/releases).
+Note that the conda package may lag behind releases; verify
+`oxo-flow --version` is >= 0.36.1. Binaries for other platforms are on the
+[releases page](https://github.com/Traitome/oxo-flow/releases).
 
 ### 2. Get this workflow
 
@@ -58,9 +64,11 @@ cd oxo-flow-unsupervised
   CSV (`{config.data_dir}/{sample}_data.csv`) and a required labels/metadata
   CSV (`{config.data_dir}/{sample}_labels.csv`; the upstream `metadata`
   annotation field feeds clustering metadata, validation and plots), and list
-  the sample in `[[sample_groups]]`. The upstream-style `config/annotation.csv`
-  points at the committed fixtures and is copied by `annot_export` as
-  provenance.
+  the sample in `[[sample_groups]]` (for your own data, edit that block in
+  `main.oxoflow` — see [Running on your own data](#running-on-your-own-data)
+  and [Input data contract](#input-data-contract)). The upstream-style
+  `config/annotation.csv` points at the committed fixtures and is copied by
+  `annot_export` as provenance; it does not drive the rule graph.
   Default inputs are real sklearn `digits` data (1797 samples x 64 features)
   committed under `test/fixtures/`, so the workflow runs out of the box.
 - **Compute**: up to 2 CPUs and 32 GB RAM per rule (defaults `threads = 2`,
@@ -78,13 +86,17 @@ cd oxo-flow-unsupervised
 ## Usage
 
 ```bash
-# validate, lint, and dry-run the workflow
-./test/run.sh
+# validate and preview the plan on the bundled "digits" demo fixture
+oxo-flow validate main.oxoflow
+oxo-flow dry-run main.oxoflow
 
 # run the workflow for sample "digits" (the two plot_dimred_features_*
 # rules are when-gated on config.plot_dimred_features, default false)
 oxo-flow run main.oxoflow
 ```
+
+To validate, lint, dry-run and execute the repository's test kit, run
+`./test/run.sh` (see [Test](#test)).
 
 Default inputs are real sklearn `digits` data (1797 samples x 64 features)
 committed under `test/fixtures/`. The annotation file `config/annotation.csv`
@@ -92,7 +104,116 @@ mirrors the upstream columns (`name,data,metadata,samples_by_features`) with
 `data`/`metadata` pointing at the committed fixture CSVs; the workflow itself
 resolves inputs from `{config.data_dir}/{sample}_data.csv` and
 `{config.data_dir}/{sample}_labels.csv` for the samples in `[[sample_groups]]`,
-and `annot_export` copies the annotation file into `results/` as provenance.
+and `annot_export` copies the annotation file into
+`results/unsupervised_analysis/configs/{project_name}_annot.csv` as
+provenance (it does not drive the rule graph).
+
+### Running on your own data
+
+1. Put one matrix and one labels file per sample in a data directory (for
+   example `data/sampleA_data.csv` and `data/sampleA_labels.csv`). The CSV
+   layouts are described under [Input data contract](#input-data-contract).
+2. Edit `[[sample_groups]]` in `main.oxoflow` to list your sample IDs. This is
+   the sample fan-out and cannot be changed from the command line:
+
+   ```toml
+   [[sample_groups]]
+   name = "cohort"
+   samples = ["sampleA", "sampleB"]
+   ```
+
+3. Edit `[config]` values as needed (or pass scalar overrides on the run
+   command). The important ones for real data are `data_dir`, `result_path`,
+   `project_name`, `samples_by_features`, `metadata_of_interest`, and — when
+   enabling feature plots — `plot_dimred_features` / `features_to_plot`.
+4. Update `config/annotation.csv` to match your samples for a faithful
+   exported provenance file (optional for the run; it is only copied).
+5. Validate and run:
+
+   ```bash
+   oxo-flow validate main.oxoflow
+   oxo-flow dry-run main.oxoflow data_dir=data result_path=results
+   oxo-flow run main.oxoflow data_dir=data result_path=results project_name=my_project
+   ```
+
+Because `samples_by_features` is a single global `[config]` key (upstream read
+it per annotation row), all samples in one run must use the same matrix
+orientation. Keep the `digits` fixture files intact if you still want to run
+the bundled demo or the test kit.
+
+### Input data contract
+
+Each `{sample}_data.csv` is read with the first column as row IDs
+(`pandas.read_csv(..., index_col=0)`); all non-ID cells must be numeric.
+
+| `samples_by_features` | Matrix layout | Observation IDs used for alignment |
+|---|---|---|
+| `1` (default) | Rows = observations/samples, columns = features; first column = sample IDs | Row IDs (first column) |
+| `0` | Rows = features, columns = samples; first column = feature IDs; transposed internally | Column headers (sample IDs) |
+
+The matching `{sample}_labels.csv` is also read with the first column as row
+IDs and needs at least one metadata column. Its row IDs must match the
+observation IDs in the matrix table above and the rows should be in the same
+order as the observations; metadata column names must be valid identifiers
+without spaces.
+
+Example (`samples_by_features = 1`):
+
+```csv
+# {sample}_data.csv
+,feature1,feature2,feature3
+sampleA,1.2,0.0,3.4
+sampleB,0.5,2.1,1.0
+```
+
+```csv
+# {sample}_labels.csv
+,group,batch
+sampleA,control,b1
+sampleB,treated,b2
+```
+
+The first header cell is normally empty and the first column holds the row IDs
+(the fixture files use that form). Example (`samples_by_features = 0`, without spaces after commas):
+
+```csv
+# {sample}_data.csv
+,sampleA,sampleB
+feature1,1.2,0.5
+feature2,0.0,2.1
+```
+
+The same `{sample}_labels.csv` with `sampleA`/`sampleB` row IDs applies.
+Do not add spaces after commas or around IDs: pandas preserves that
+whitespace while R's `data.table::fread` trims it, producing cross-tool ID
+mismatches.
+
+Contract rules:
+
+- `metadata_of_interest` (default `["target"]`) must name column(s) that
+  exist in every `{sample}_labels.csv`; the PCA pairs plot and heatmap
+  annotation use the **first** listed column, while `clustree_analysis_custom`
+  and internal validation use **all** listed columns. Set it to your metadata
+  columns (for example `["group"]`) or `[]`; an empty list falls back to the
+  first metadata column for PCA/heatmap/internal validation (custom clustree
+  then adds none). External validation (`validation_external`) ignores
+  `metadata_of_interest` and compares every categorical metadata column.
+- `features_to_plot` (default `[]`) holds feature column names from the matrix
+  (post-orientation). The two `plot_dimred_features_*` rules run only when
+  `plot_dimred_features = true`; when enabled, every requested feature must
+  exist in the matrix (the script fails closed otherwise); an empty list uses
+  the first 10 data columns.
+- `samples_by_features` in `config/annotation.csv` is exported provenance only;
+  the run reads the global `[config]` key.
+- Use simple IDs (letters, digits, `_`, `.`) with no leading/trailing spaces or
+  spaces after commas in CSV files. Python readers (`pandas.read_csv`) preserve
+  whitespace, whereas R scripts read with `data.table::fread`, which trims it.
+  Only `scripts/plot_pca.R` applies `make.names()` to data/metadata row names
+  (and replaces `-` with `.` in metadata row names);
+  `scripts/validation_external.py` and `scripts/plot_interactive.py` replace
+  `-` with `.` when aligning metadata IDs; all other scripts expect exact IDs.
+  `validation_external.py` and `plot_interactive.py` fail closed when
+  observation IDs still do not match.
 
 ### Configuration
 
@@ -100,24 +221,28 @@ All upstream defaults are recorded in `[config]` in `main.oxoflow`. Keys that
 drive rule paths/arguments can be overridden with
 `oxo-flow run main.oxoflow key=value` (or `--arg key=value`):
 
-| Key | Default | Upstream equivalent |
+| Key | Default | Upstream equivalent / meaning |
 |---|---|---|
-| `threads` / `mem_mb` | `2` / `32000` | `threads` / `mem` |
-| `project_name` | `digits` | `project_name` |
-| `data_dir` | `test/fixtures` | annotation `data`/`metadata` columns |
-| `result_path` | `results` | `result_path` (upstream test default `.test/results/`) |
-| `samples_by_features` | `1` | annotation `samples_by_features` column |
-| `pca_svd_solver` / `pca_n_components` | `auto` / `0.9` | `pca.svd_solver` / `pca.n_components` |
-| `umap_metric` / `umap_n_neighbors` / `umap_min_dist` | `euclidean` / `15` / `0.1` | `umap.metrics[0]` / `umap.n_neighbors[0]` / `umap.min_dist[0]` |
-| `umap_densmap` / `umap_connectivity` / `umap_diagnostics` | `1` / `1` / `1` | `umap.densmap` / `umap.connectivity` / `umap.diagnostics` |
-| `heatmap_hclust_method` / `heatmap_n_observations` / `heatmap_n_features` | `complete` / `1` / `0.5` | `heatmap.hclust_methods[0]` / `heatmap.n_observations` / `heatmap.n_features` |
-| `leiden_n_iterations` | `2` | `leiden.n_iterations` |
-| `clustree_*` | `0` / `0.1` / `tree` / `majority` / `mean` | `clustree.*` |
-| `sample_proportion` | `1` | `sample_proportion` |
-| `metadata_of_interest` | `["target"]` | `metadata_of_interest` |
-| `features_to_plot` | `[]` | `features_to_plot` |
-| `plot_dimred_features` | `false` | port switch: upstream gate `len(features_to_plot) > 0` (see porting note 7) |
-| `coord_fixed` / `scatterplot2d_size` / `scatterplot2d_alpha` | `0` / `1` / `1` | `coord_fixed` / `scatterplot2d.size` / `scatterplot2d.alpha` |
+| `threads` / `mem_mb` | `2` / `32000` | `threads` / `mem`; recorded defaults only (actual limits come from `[defaults]` / `[rules.resources]`) |
+| `project_name` | `digits` | `project_name`; names the exported annotation copy (`configs/{project_name}_annot.csv`) |
+| `data_dir` | `test/fixtures` | annotation `data`/`metadata` columns; directory holding `{sample}_data.csv` and `{sample}_labels.csv` |
+| `result_path` | `results` | `result_path` (upstream test default `.test/results/`); results land below `{result_path}/unsupervised_analysis/{sample}/` |
+| `samples_by_features` | `1` | annotation `samples_by_features` column; `1` = rows are samples x feature columns, `0` = rows are features x sample columns (transposed on read); global for all samples |
+| `pca_svd_solver` / `pca_n_components` | `auto` / `0.9` | `pca.svd_solver` / `pca.n_components`; float in (0, 1] = variance fraction, integer = number of PCs, or `mle` |
+| `umap_metric` / `umap_n_neighbors` / `umap_min_dist` | `euclidean` / `15` / `0.1` | `umap.metrics[0]` / `umap.n_neighbors[0]` / `umap.min_dist[0]`; metric, integer neighbor count, minimum distance in [0, 1] |
+| `umap_densmap` / `umap_connectivity` / `umap_diagnostics` | `1` / `1` / `1` | `umap.densmap` / `umap.connectivity` / `umap.diagnostics`; recorded switches only, the corresponding rules are always present |
+| `heatmap_hclust_method` / `heatmap_n_observations` / `heatmap_n_features` | `complete` / `1` / `0.5` | `heatmap.hclust_methods[0]` / `heatmap.n_observations` / `heatmap.n_features`; linkage method; observation fraction/count (`1` = all); top-variance feature fraction/count (`0.5` = top 50%) |
+| `leiden_n_iterations` | `2` | `leiden.n_iterations`; Leiden iterations |
+| `clustree_count_filter` | `0` | `clustree.count_filter`; minimum node count filter |
+| `clustree_prop_filter` | `0.1` | `clustree.prop_filter`; minimum node proportion filter |
+| `clustree_layout` | `tree` | `clustree.layout`; tree layout name |
+| `clustree_categorical_label_option` | `majority` | `clustree.categorical_label_option`; label aggregation for categorical metadata |
+| `clustree_numerical_aggregation_option` | `mean` | `clustree.numerical_aggregation_option`; aggregation for numeric metadata |
+| `sample_proportion` | `1` | `sample_proportion`; fraction (0, 1] of PCA rows sampled for internal validation (`1` = all rows, no subsampling) |
+| `metadata_of_interest` | `["target"]` | `metadata_of_interest`; must name columns present in `{sample}_labels.csv`; first entry drives PCA pairs/heatmap annotation, all entries drive clustree custom/internal validation, and external validation compares every categorical metadata column |
+| `features_to_plot` | `[]` | `features_to_plot`; feature names to plot when `plot_dimred_features` is true (must exist in the matrix); empty list uses first 10 data columns |
+| `plot_dimred_features` | `false` | port switch replacing upstream gate `len(features_to_plot) > 0` (see porting note 7); when true the two feature-plot rules run regardless of `features_to_plot` (empty list uses first 10 data columns); default false |
+| `coord_fixed` / `scatterplot2d_size` / `scatterplot2d_alpha` | `0` / `1` / `1` | `coord_fixed` / `scatterplot2d.size` / `scatterplot2d.alpha`; plot aspect lock (0/1), point size, point alpha |
 
 Some upstream keys in the table are recorded for fidelity but are fixed in
 this port and are **not** read by rule commands: `threads`/`mem_mb` apply via
@@ -141,22 +266,57 @@ metadata scatter plots always render every column of the metadata table.
 An empty list falls back to the first metadata column for the PCA pairs plot,
 heatmap annotation and internal validation; `clustree_analysis_custom` then
 adds no metadata columns (upstream skips that plot when the list is empty).
+External validation (`validation_external`) ignores `metadata_of_interest` and
+compares every categorical metadata column.
 
 ### Outputs
 
-All outputs are written below `results/unsupervised_analysis/{sample}/`:
+Per-sample outputs are written below
+`{config.result_path}/unsupervised_analysis/{sample}/`; shared exports
+(`configs/`, `envs/`) sit directly under
+`{config.result_path}/unsupervised_analysis/`:
 
-| Directory | Content |
-|---|---|
-| `PCA/` | PCA object, transformed data, loadings, variance, axes, diagnostics and metadata/clustering/interactive plots |
-| `UMAP/`, `densMAP/` | embedding objects, data, axes, diagnostics, connectivity, metadata/clustering/interactive plots |
-| `Heatmap/` | observation/feature distance matrices and heatmap PNGs |
-| `Leiden/` | per-parameter clustering CSVs and aggregated `Leiden_clusterings.csv` |
-| `clustree/` | clustree PNGs (default, custom) and per-metadata plots |
-| `cluster_validation/` | external/internal index CSVs, TOPSIS-ranked internal indices, index heatmaps |
-| `metadata_features.csv`, `metadata_clusterings.csv` | aggregated per-sample tables |
-| `configs/` | exported annotation file |
-| `envs/` | resolved conda environment snapshots (`conda env export` per env) |
+| Path | Content | Default vs gated |
+|---|---|---|
+| `{sample}/PCA/` | PCA object, transformed data, loadings, variance, axes, diagnostics and metadata/clustering/interactive plots | default |
+| `{sample}/UMAP/`, `{sample}/densMAP/` | embedding objects, data, axes, diagnostics, connectivity, metadata/clustering/interactive plots | default |
+| `{sample}/Heatmap/` | observation/feature distance matrices and heatmap PNGs | default |
+| `{sample}/Leiden/` | per-parameter clustering CSVs and aggregated `Leiden_clusterings.csv` | default |
+| `{sample}/clustree/` | clustree PNGs (`default.png`, `custom.png`) and per-metadata plots under `metadata/` | default (custom adds no metadata columns when `metadata_of_interest` is empty) |
+| `{sample}/cluster_validation/` | external/internal index CSVs, TOPSIS-ranked `internal_indices_ranked.csv`, index heatmaps under `plots/` | default |
+| `{sample}/metadata_features.csv` | matrix feature-column subset for feature plots (requested `features_to_plot` or the first 10 data columns) | default |
+| `{sample}/metadata_clusterings.csv` | per-observation Leiden clustering columns only (no metadata columns appended) | default |
+| `configs/{project_name}_annot.csv` | exported annotation file (copy of `config/annotation.csv`) | default |
+| `envs/*.yaml` | resolved conda environment snapshots (`conda env export` per env, 7 files) | default |
+| `{sample}/PCA/plots/.../features`, `{sample}/UMAP/plots/.../features` | per-feature dimension-reduction scatter plots | only when `plot_dimred_features = true`; an empty `features_to_plot` defaults to the first 10 data columns |
+
+**How to inspect results / QC.** Start with the tables rather than the images:
+
+1. `{sample}/metadata_clusterings.csv` — one row per observation with every
+   Leiden clustering column only (metadata is never appended); check row count
+   and IDs match your input matrix.
+2. `{sample}/Leiden/Leiden_clusterings.csv` — the full set of Leiden
+   partition-type/resolution clusterings (clustering columns only, identical
+   in content to `metadata_clusterings.csv`; metadata is joined in memory only
+   by plotting/validation rules, never written into either CSV).
+3. `{sample}/cluster_validation/internal_indices_ranked.csv` — TOPSIS ranking
+   of the six internal indices (Silhouette, Calinski-Harabasz, Dunn, C-index,
+   Davies-Bouldin, BIC); the top-ranked rows indicate the most internally
+   consistent clustering. `external_index_*.csv` compare clusterings against
+   each categorical metadata column using AMI, ARI, FMI, Homogeneity,
+   Completeness and V.
+4. `{sample}/PCA/PCA_*_var.csv` / `*_axes.csv` — explained variance per PC;
+   `UMAP/..._data.csv` and `densMAP/..._data.csv` hold coordinates.
+5. Open the plots: `PCA/plots`, `UMAP/plots`, `densMAP/plots`, `Heatmap/plots`,
+   `clustree/default.png` / `custom.png`, and
+   `cluster_validation/plots/{external,internal}`.
+
+A healthy default run plans 59 of the 61 rules (the two
+`plot_dimred_features_*` rules are skipped until enabled), writes non-empty
+clustering/validation CSVs and plots, seven `envs/*.yaml` snapshots, and the
+annotation copy. Enable `plot_dimred_features = true` to run all 61 rules;
+with the default empty `features_to_plot`, the two feature-plot rules use the
+first 10 data columns.
 
 ## Source
 
@@ -246,7 +406,7 @@ of the default-parameter path is executed, none are stubbed):
    linux-64 package closure from upstream's bundled
    `workflow/envs/<name>.linux-64.pin.txt` files (every transitive package is
    pinned to `channel::name=version=build`; those pin files are committed
-   alongside the YAMLs for provenance/audit). `test/check_static.py` verifies
+   alongside the YAMLs for provenance). `test/check_static.py` verifies
    that each YAML matches its pin file exactly and rejects unpinned
    dependencies; the exact closure removes unpinned solve drift.
 7. **Boolean gate instead of list gate**: upstream runs `plot_dimred_features`
@@ -254,11 +414,12 @@ of the default-parameter path is executed, none are stubbed):
    compares scalar config values (booleans, numbers, strings), not arrays, so
    the port carries the gate on `config.plot_dimred_features` (default
    `false`, matching the upstream default of an empty `features_to_plot`).
-   Enable it together with a non-empty `features_to_plot`. The script accepts
-   both the engine's space-separated list rendering and comma-separated
-   values, preserves the requested order, and fails closed if any requested
-   feature is absent from the matrix; an empty list retains the upstream
-   default of using the first 10 data columns.
+   Enable it with `plot_dimred_features = true`; the gate does not depend on
+   `features_to_plot` being non-empty, and an empty list retains the upstream
+   default of using the first 10 data columns. The script accepts both the
+   engine's space-separated list rendering and comma-separated values,
+   preserves the requested order, and fails closed if any requested feature is
+   absent from the matrix.
 8. **List-valued CLI parameters**: oxo-flow renders list config values as
    space-separated tokens. `scripts/args.R` collects all values after a flag
    (and also accepts comma-separated values), so multi-column
@@ -347,11 +508,11 @@ Runs `oxo-flow validate`, `lint`, default/gated/overridden `dry-run`s, a
 debug check that no literal wildcards survive expansion, the offline
 regression checks in `test/check_static.py` (metadata/scope, README config
 table, rule structure, script CLI flags, env pins, digits fixture truth), and
-the behavioral tests in `test/test_audit_fixes.py` (TOPSIS index type
-validation and numeric ranking, kNN adjacency source rows, R list-argument
+the behavioral regression tests in `test/test_behavioral_fixes.py` (TOPSIS index
+type validation and numeric ranking, kNN adjacency source rows, R list-argument
 parsing, deterministic internal-validation sampling, metadata-column
 contracts, clustree aggregation functions, and CI engine pinning), and the
-G4 scientific-audit regression tests in `test/test_g4_fixes.py`
+scientific-numerics regression tests in `test/test_numerics_fixes.py`
 (fuzzy-connectivity Leiden weights, feature-list parsing/order/fail-closed
 behavior, single-cluster BIC/TOPSIS non-finite handling, exact environment
 closures, output-directory cleanup, and docs contracts), and the multi-sample

@@ -11,6 +11,30 @@ import matplotlib.pyplot as plt
 import plotly.express as px
 
 
+def require_aligned_observation_ids(left_index, right_index, left_label, right_label):
+    """Fail closed when two tables do not describe the same observations.
+
+    pandas aligns on index (and fillna("") below would silently blank missing
+    rows), so mismatched IDs must stop the rule instead of producing wrong
+    interactive plots.
+    """
+    if set(left_index) == set(right_index):
+        return
+    only_left = sorted(
+        {str(idx) for idx in left_index} - {str(idx) for idx in right_index}
+    )
+    only_right = sorted(
+        {str(idx) for idx in right_index} - {str(idx) for idx in left_index}
+    )
+    raise SystemExit(
+        "plot_interactive.py: observation IDs do not match between %s (%d rows) "
+        "and %s (%d rows); check for leading/trailing spaces or spaces after "
+        "commas in CSV IDs (pandas preserves them). Only in %s: %r; only in %s: %r"
+        % (left_label, len(left_index), right_label, len(right_index),
+           left_label, only_left[:5], right_label, only_right[:5])
+    )
+
+
 # helper function for button to determine colors of categorical metadata
 def config_button_cat(fig, data, cat_var):
 
@@ -95,7 +119,12 @@ if not (all(data.index == metadata.index)):
     if metadata.index.inferred_type == "string":
         metadata.index = [idx.replace("-", ".") for idx in metadata.index]
 
+require_aligned_observation_ids(data.index, metadata.index, "data", "metadata")
+
 metadata_features = pd.read_csv(metadata_features_path, index_col=0)
+require_aligned_observation_ids(
+    data.index, metadata_features.index, "data", "metadata_features"
+)
 
 data_all = pd.concat([data.iloc[:, :dimensions], metadata, metadata_features], axis=1)
 data_all = data_all.fillna("")
@@ -130,6 +159,9 @@ for variable in data_all.columns[dimensions:]:
 # if clustering results are provided add them as categorical data
 if metadata_clusterings_path != "":
     metadata_clusterings = pd.read_csv(metadata_clusterings_path, index_col=0)
+    require_aligned_observation_ids(
+        data.index, metadata_clusterings.index, "data", "clusterings"
+    )
     data_all = pd.concat([data_all, metadata_clusterings], axis=1)
     meta_cat = meta_cat + metadata_clusterings.columns.tolist()
 
