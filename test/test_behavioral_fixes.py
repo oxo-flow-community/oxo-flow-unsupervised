@@ -937,6 +937,25 @@ class TestIdAlignmentFailClosed(unittest.TestCase):
             self.assertIn("metadata", proc.stderr + proc.stdout)
             self.assertFalse(out.exists())
 
+            # unequal row counts must hit the friendly fail-closed guard, not
+            # pandas' generic "Lengths must match to compare" ValueError
+            proc, out = run_case("len_bad", ["sampleA", "sampleB"],
+                                 ["sampleA", "sampleB", "sampleC"])
+            self.assertNotEqual(proc.returncode, 0)
+            combined = proc.stderr + proc.stdout
+            self.assertIn("observation IDs do not match", combined)
+            self.assertIn("metadata (3 rows)", combined)
+            self.assertNotIn("Lengths must match", combined)
+            self.assertFalse(out.exists())
+
+            # same ID set but duplicated row counts -> dedicated message
+            proc, out = run_case("dup_bad", ["sampleA", "sampleA"],
+                                 ["sampleA"])
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("duplicated or missing observation IDs",
+                          proc.stderr + proc.stdout)
+            self.assertFalse(out.exists())
+
             proc, out = run_case(
                 "dash", ["sample.A", "sample.B"],
                 ["sample-A", "sample-B"])

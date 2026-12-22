@@ -19,6 +19,15 @@ def require_aligned_observation_ids(left_index, right_index, left_label, right_l
     interactive plots.
     """
     if set(left_index) == set(right_index):
+        if len(left_index) != len(right_index):
+            # same ID set, different row counts -> duplicated/extra IDs; an
+            # index-based concat would silently blank or duplicate rows
+            raise SystemExit(
+                "plot_interactive.py: %s has %d rows and %s has %d rows for "
+                "the same observation ID set; check for duplicated or missing "
+                "observation IDs in the CSVs"
+                % (left_label, len(left_index), right_label, len(right_index))
+            )
         return
     only_left = sorted(
         {str(idx) for idx in left_index} - {str(idx) for idx in right_index}
@@ -112,6 +121,12 @@ height = 750
 ### load data
 data = pd.read_csv(data_path, index_col=0)
 metadata = pd.read_csv(metadata_path, index_col=0)
+
+# unequal-length indexes would make the elementwise comparison below raise a
+# generic pandas ValueError before the friendly fail-closed guard can run, so
+# route the length mismatch through the guard first
+if len(data.index) != len(metadata.index):
+    require_aligned_observation_ids(data.index, metadata.index, "data", "metadata")
 
 # fix metadata indices if they do not agree with data as they come from outside the workflow (e.g., R)
 if not (all(data.index == metadata.index)):

@@ -458,6 +458,31 @@ def run_static_checks():
           and "compares every categorical metadata column" in readme,
           "README must state external validation uses every categorical metadata column")
 
+    # ---- follow-up doc accuracy (sample fan-out, validate, feature gate, PCA outputs)
+    readme_norm = " ".join(readme.split())
+    check("cannot be changed from the command line" not in readme_norm,
+          "README falsely says the sample fan-out cannot be changed from the command line")
+    check("--samples @sheet.csv" in readme_norm
+          and "sample_groups_file" in readme_norm,
+          "README must document --samples @sheet.csv / [workflow] sample_groups_file "
+          "as ways to replace the sample fan-out")
+    check("does not accept CLI overrides" in readme_norm
+          and "otherwise" in readme_norm
+          and "test/fixtures/<sample>_*.csv" in readme_norm,
+          "README must warn that validate uses [config] paths (fixture warnings "
+          "when data_dir is not updated)")
+    check("runs unconditionally" in readme_norm
+          and "prep_feature_plot" in readme_norm
+          and "even when the gate is off" in readme_norm,
+          "README must state prep_feature_plot validates features_to_plot "
+          "unconditionally (no when gate)")
+    check("— explained variance per PC" not in readme_norm,
+          "README still groups PCA var/axes files as one 'explained variance per PC' entry")
+    check("explained-variance ratio per PC" in readme_norm
+          and "axis labels" in readme_norm,
+          "README must describe PCA_*_var.csv (variance ratios) and *_axes.csv "
+          "(axis labels) separately")
+
     # README CSV examples must be copy-paste-safe across pandas and R fread:
     # no surrounding whitespace, and sbf=0 observation headers equal labels IDs.
     csv_examples = parse_readme_csv_examples(readme)
