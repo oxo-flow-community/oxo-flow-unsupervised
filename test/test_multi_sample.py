@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Two-sample regression tests for per-sample aggregation rules.
 
-Audit 2026-12-21 finding: aggregate_clustering_results,
-aggregate_all_clustering_results and aggregate_rank_internal bound
+Regression coverage: aggregate_clustering_results,
+aggregate_all_clustering_results and aggregate_rank_internal previously bound
 `sample = "config.samples_list"` in expand_inputs, which overrode the rule's
 own {sample} wildcard and made every sample instance depend on ALL samples.
 This module verifies:

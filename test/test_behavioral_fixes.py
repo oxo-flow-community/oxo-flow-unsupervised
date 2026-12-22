@@ -69,6 +69,67 @@ def png_size(path):
     return struct.unpack(">II", head[16:24])
 
 
+def readme_csv_example(header):
+    """Return the non-comment lines of a ```csv README example by header row."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for block in re.findall(r"(?ms)^```csv\s*\n(.*?)^```\s*$", readme):
+        lines = [
+            line for line in block.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        parsed = list(csv.reader(lines))
+        if parsed and parsed[0] == header:
+            return lines, parsed
+    raise AssertionError("README CSV example with header %r not found" % (header,))
+
+
+def write_sklearn_metrics_stub(root):
+    """Create a tiny sklearn.metrics stub for validation_external tests."""
+    pkg = Path(root) / "sklearn"
+    pkg.mkdir(parents=True, exist_ok=True)
+    (pkg / "__init__.py").write_text("from . import metrics\n", encoding="utf-8")
+    (pkg / "metrics.py").write_text(
+        "def adjusted_mutual_info_score(a, b): return 0.11\n"
+        "def adjusted_rand_score(a, b): return 0.22\n"
+        "def fowlkes_mallows_score(a, b): return 0.33\n"
+        "def homogeneity_completeness_v_measure(a, b): return (0.44, 0.55, 0.66)\n",
+        encoding="utf-8",
+    )
+
+
+def write_plotly_stub(root):
+    """Create a minimal plotly.express stub so plot_interactive can execute."""
+    pkg = Path(root) / "plotly"
+    pkg.mkdir(parents=True, exist_ok=True)
+    (pkg / "__init__.py").write_text("from . import express\n", encoding="utf-8")
+    (pkg / "express.py").write_text(
+        "class FakeFig:\n"
+        "    def __init__(self, data=None, **kwargs):\n"
+        "        cols = kwargs.get('custom_data') or []\n"
+        "        self._custom = data[list(cols)].values.tolist() if cols else []\n"
+        "    def __getitem__(self, key):\n"
+        "        if key == 'data':\n"
+        "            return [{'customdata': self._custom}]\n"
+        "        raise KeyError(key)\n"
+        "    def update_traces(self, **kwargs): return self\n"
+        "    def update_layout(self, **kwargs): return self\n"
+        "    def to_html(self): return '<html><body>ok</body></html>'\n"
+        "def scatter(data=None, **kwargs): return FakeFig(data, **kwargs)\n"
+        "def scatter_3d(data=None, **kwargs): return FakeFig(data, **kwargs)\n",
+        encoding="utf-8",
+    )
+
+
+def run_script(script, args, env=None, timeout=120):
+    run_env = os.environ.copy()
+    if env:
+        run_env.update(env)
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / script)] + [str(a) for a in args],
+        capture_output=True, text=True, env=run_env, timeout=timeout,
+    )
+
+
 def check_validation_sampling_source(src):
     """Static requirements for deterministic sampling in validation_internal.R.
 
@@ -644,6 +705,259 @@ class TestPlot2DRuntime(unittest.TestCase):
             multi = run("meta_multi.csv", td / "out_multi")
             self.assertEqual(single, ["target.png"])
             self.assertEqual(multi, ["batch.png", "target.png"])
+
+
+class TestReadmeOwnDataExamples(unittest.TestCase):
+    @unittest.skipUnless(have_python_modules("pandas"), "pandas not installed")
+    def test_sbf0_example_ids_match_labels_in_pandas_and_subset_data(self):
+        labels_lines, labels_rows = readme_csv_example(["", "group", "batch"])
+        data_lines, data_rows = readme_csv_example(["", "sampleA", "sampleB"])
+        label_ids = [row[0] for row in labels_rows[1:]]
+        self.assertEqual(data_rows[0][1:], label_ids)
+        for lines in (labels_lines, data_lines):
+            for line in lines:
+                for cell in line.split(","):
+                    self.assertEqual(cell, cell.strip(), line)
+        import pandas as pd
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            (td / "labels.csv").write_text(
+                "\n".join(labels_lines) + "\n", encoding="utf-8")
+            (td / "data.csv").write_text(
+                "\n".join(data_lines) + "\n", encoding="utf-8")
+            data = pd.read_csv(str(td / "data.csv"), index_col=0).T
+            labels = pd.read_csv(str(td / "labels.csv"), index_col=0)
+            self.assertEqual(list(data.index), label_ids)
+            self.assertEqual(list(data.index), list(labels.index))
+            self.assertEqual(list(data.columns), ["feature1", "feature2"])
+            self.assertEqual(
+                (float(data.loc["sampleA", "feature1"]),
+                 float(data.loc["sampleB", "feature2"])),
+                (1.2, 2.1),
+            )
+            proc = run_script("subset_data.py", [
+                "--data", td / "data.csv", "--out", td / "features.csv",
+                "--samples-by-features", "0", "--features", "",
+            ])
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            self.assertIn("using the first 10 data columns", proc.stdout)
+            features = pd.read_csv(str(td / "features.csv"), index_col=0)
+            self.assertEqual(list(features.index), label_ids)
+            self.assertEqual(list(features.columns), ["feature1", "feature2"])
+            self.assertEqual(float(features.loc["sampleA", "feature1"]), 1.2)
+
+    @unittest.skipUnless(
+        RSCRIPT and have_r_packages("data.table"),
+        "Rscript/data.table not installed",
+    )
+    def test_sbf0_example_headers_agree_with_fread(self):
+        data_lines, _ = readme_csv_example(["", "sampleA", "sampleB"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "data.csv"
+            path.write_text("\n".join(data_lines) + "\n", encoding="utf-8")
+            env = dict(os.environ)
+            env["DATA_PATH"] = str(path)
+            proc = subprocess.run(
+                [RSCRIPT, "-e",
+                 'library(data.table); d <- fread(Sys.getenv("DATA_PATH")); '
+                 'cat(paste(names(d), collapse="|"))'],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            names = proc.stdout.strip().split("|")
+            self.assertEqual([n.strip() for n in names], names)
+            self.assertEqual(names[1:], ["sampleA", "sampleB"])
+
+
+class TestFeaturePlotFallbackRuntime(unittest.TestCase):
+    @unittest.skipUnless(have_python_modules("pandas"), "pandas not installed")
+    def test_empty_features_falls_back_to_first_ten_columns(self):
+        cols = ["f%02d" % i for i in range(1, 13)]
+        ids = ["obs%d" % i for i in range(1, 5)]
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            write_csv(
+                td / "data.csv", [""] + cols,
+                [[obs] + [round(i * 0.1 + j * 0.01, 2) for j in range(12)]
+                 for i, obs in enumerate(ids)],
+            )
+            proc = run_script("subset_data.py", [
+                "--data", td / "data.csv", "--out", td / "features.csv",
+                "--samples-by-features", "1", "--features", "",
+            ])
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            self.assertIn("using the first 10 data columns", proc.stdout)
+            import pandas as pd
+            out = pd.read_csv(str(td / "features.csv"), index_col=0)
+            self.assertEqual(list(out.index), ids)
+            self.assertEqual(list(out.columns), cols[:10])
+
+    @unittest.skipUnless(
+        have_python_modules("pandas") and RSCRIPT
+        and have_r_packages("ggplot2", "patchwork", "data.table"),
+        "pandas or R packages ggplot2/patchwork/data.table not installed",
+    )
+    def test_empty_features_plot_2d_produces_ten_feature_pngs(self):
+        cols = ["f%02d" % i for i in range(1, 13)]
+        ids = ["obs%d" % i for i in range(1, 5)]
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            write_csv(
+                td / "data.csv", [""] + cols,
+                [[obs] + [round(i * 0.1 + j * 0.01, 2) for j in range(12)]
+                 for i, obs in enumerate(ids)],
+            )
+            proc = run_script("subset_data.py", [
+                "--data", td / "data.csv", "--out", td / "features.csv",
+                "--samples-by-features", "1", "--features", "",
+            ])
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            write_csv(
+                td / "pca_data.csv", ["", "PC_1", "PC_2"],
+                [[obs, round(math.sin(i), 3), round(math.cos(i), 3)]
+                 for i, obs in enumerate(ids)],
+            )
+            write_csv(td / "axes.csv", ["", "label"],
+                      [["1", "PC1"], ["2", "PC2"]])
+            out_dir = td / "plots"
+            proc = subprocess.run(
+                [RSCRIPT, str(ROOT / "scripts/plot_2d.R"),
+                 "--data", str(td / "pca_data.csv"),
+                 "--axes", str(td / "axes.csv"),
+                 "--metadata", str(td / "features.csv"),
+                 "--out", str(out_dir), "--size", "1", "--alpha", "1",
+                 "--coord-fixed", "0"],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            got = sorted(p.name for p in out_dir.iterdir())
+            self.assertEqual(got, sorted("%s.png" % c for c in cols[:10]))
+            for name in got:
+                self.assertGreater(png_size(out_dir / name)[0], 0, name)
+
+
+class TestIdAlignmentFailClosed(unittest.TestCase):
+    @unittest.skipUnless(have_python_modules("pandas", "numpy"),
+                         "pandas/numpy not installed")
+    def test_validation_external_mismatch_fails_closed_and_dash_normalizes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            stub = td / "stub"
+            write_sklearn_metrics_stub(stub)
+            env = dict(os.environ)
+            env["PYTHONPATH"] = str(stub) + (
+                os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
+            )
+
+            def run_case(prefix, meta_ids, clustering_ids):
+                meta = td / (prefix + "_meta.csv")
+                clust = td / (prefix + "_cl.csv")
+                write_csv(meta, ["", "group", "batch"],
+                          [[obs, "A", "x"] for obs in meta_ids])
+                write_csv(clust, ["", "cl1"],
+                          [[obs, 1] for obs in clustering_ids])
+                outs = [
+                    td / (prefix + "_external_index_%s.csv" % idx)
+                    for idx in ("AMI", "ARI", "FMI", "Homogeneity",
+                                "Completeness", "V")
+                ]
+                proc = run_script("validation_external.py", [
+                    "--metadata", meta, "--clusterings", clust,
+                    "--outputs", *outs,
+                ], env=env)
+                return proc, outs
+
+            proc, outs = run_case(
+                "space", ["sampleA", "sampleB"], [" sampleA", " sampleB"])
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("observation IDs do not match",
+                          proc.stderr + proc.stdout)
+            self.assertTrue(all(not p.exists() for p in outs))
+
+            proc, outs = run_case(
+                "dash", ["sample-A", "sample-B"], ["sample.A", "sample.B"])
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            for path in outs:
+                self.assertTrue(path.exists(), path)
+            lines = outs[0].read_text(encoding="utf-8").splitlines()
+            self.assertEqual(lines[0], ",group,batch")
+            self.assertEqual(lines[1], "cl1,0.11,0.11")
+
+    @unittest.skipUnless(have_python_modules("pandas", "numpy", "matplotlib"),
+                         "pandas/numpy/matplotlib not installed")
+    def test_plot_interactive_mismatch_fails_closed_and_dash_normalizes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            stub = td / "stub"
+            write_plotly_stub(stub)
+            env = dict(os.environ)
+            env["PYTHONPATH"] = str(stub) + (
+                os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
+            )
+            env["MPLCONFIGDIR"] = str(td / "mpl")
+
+            def run_case(prefix, data_ids, meta_ids,
+                         feature_ids=None, clustering_ids=None):
+                feature_ids = feature_ids or data_ids
+                clustering_ids = clustering_ids or data_ids
+                data = td / (prefix + "_data.csv")
+                meta = td / (prefix + "_meta.csv")
+                feats = td / (prefix + "_features.csv")
+                clust = td / (prefix + "_cl.csv")
+                write_csv(data, ["", "PC_1", "PC_2"],
+                          [[obs, 0.1 * i, 0.2 * i]
+                           for i, obs in enumerate(data_ids)])
+                write_csv(meta, ["", "group", "batch"],
+                          [[obs, "A" if i % 2 else "B", "x" if i % 2 else "y"]
+                           for i, obs in enumerate(meta_ids)])
+                write_csv(feats, ["", "f1", "f2"],
+                          [[obs, 1.0 + i, 2.0 + i]
+                           for i, obs in enumerate(feature_ids)])
+                write_csv(clust, ["", "cl1"],
+                          [[obs, 1] for obs in clustering_ids])
+                out = td / (prefix + "_plot.html")
+                proc = run_script("plot_interactive.py", [
+                    "--data", data, "--metadata", meta, "--features", feats,
+                    "--clusterings", clust, "--out", out,
+                    "--n-components", "2", "--size", "1", "--alpha", "1",
+                ], env=env)
+                return proc, out
+
+            proc, out = run_case("ok", ["sampleA", "sampleB"],
+                                 ["sampleA", "sampleB"])
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            self.assertTrue(out.is_file())
+            self.assertIn("<html>", out.read_text(encoding="utf-8"))
+
+            proc, out = run_case("meta_bad", ["sampleA", "sampleB"],
+                                 [" sampleA", " sampleB"])
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("observation IDs do not match",
+                          proc.stderr + proc.stdout)
+            self.assertIn("metadata", proc.stderr + proc.stdout)
+            self.assertFalse(out.exists())
+
+            proc, out = run_case(
+                "dash", ["sample.A", "sample.B"],
+                ["sample-A", "sample-B"])
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            self.assertTrue(out.is_file())
+
+            proc, out = run_case(
+                "feat_bad", ["sampleA", "sampleB"],
+                ["sampleA", "sampleB"],
+                feature_ids=[" sampleA", " sampleB"])
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("metadata_features", proc.stderr + proc.stdout)
+            self.assertFalse(out.exists())
+
+            proc, out = run_case(
+                "clust_bad", ["sampleA", "sampleB"],
+                ["sampleA", "sampleB"],
+                clustering_ids=[" sampleA", " sampleB"])
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("clusterings", proc.stderr + proc.stdout)
+            self.assertFalse(out.exists())
 
 
 class TestStaticContracts(unittest.TestCase):

@@ -21,8 +21,7 @@
     "leiden",
     "clustering",
     "cluster-validation",
-    "heatmap",
-    "snakemake"
+    "heatmap"
   ],
   "scope": [
     "pca",
@@ -133,7 +132,7 @@
     "engine": "oxo-flow >= 0.36.1 (tested with 0.36.1; CI-pinned release asset with SHA-256; the report = caption annotations on 28 rules need >= 0.17.0 — the rule-captions report section)",
     "toolchain": "conda envs — exact linux-64 closures pinned in envs/*.yaml (7 environments under envs/; upstream-provenance .linux-64.pin.txt files bundled), created by conda/mamba",
     "requirements": [
-      "per-sample omics matrix CSV and required labels/metadata CSV ({config.data_dir}/{sample}_data.csv / _labels.csv), listed in [[sample_groups]] (matrix first column = observation IDs; samples_by_features=1 means rows are samples x feature columns, 0 means rows are features x sample columns and the matrix is transposed on read; label row IDs must match the observation IDs and include every metadata_of_interest column; the upstream-style config/annotation.csv holds the default fixture paths and is copied by annot_export as provenance but does not drive the rule graph); no reference genomes or index files needed (default fixtures: sklearn digits, 1797 samples x 64 features)",
+      "per-sample omics matrix CSV and required labels/metadata CSV ({config.data_dir}/{sample}_data.csv / _labels.csv), listed in [[sample_groups]] (matrix first column = row IDs: observation IDs when samples_by_features=1, feature IDs when samples_by_features=0; samples_by_features=1 means rows are samples x feature columns, 0 means rows are features x sample columns and the matrix is transposed on read so observation IDs are the column headers; label row IDs must match the observation IDs and include every metadata_of_interest column; the upstream-style config/annotation.csv holds the default fixture paths and is copied by annot_export as provenance but does not drive the rule graph); no reference genomes or index files needed (default fixtures: sklearn digits, 1797 samples x 64 features)",
       "compute: up to 2 CPUs / 32 GB RAM per rule (defaults threads=2, mem_mb=32000; 7 plotting rules use 8 GB)",
       "conda or mamba installed to build the 7 pinned environments on first run"
     ]

@@ -65,6 +65,26 @@ if not (set(clustering_results.index) == set(categorical_metadata.index)):
             idx.replace("-", ".") for idx in categorical_metadata.index
         ]
 
+# Fail closed on unresolved ID mismatches: reindex() below would silently
+# turn every clustering row into NaN, producing empty/wrong index scores.
+if set(clustering_results.index) != set(categorical_metadata.index):
+    only_metadata = sorted(
+        {str(idx) for idx in categorical_metadata.index}
+        - {str(idx) for idx in clustering_results.index}
+    )
+    only_clusterings = sorted(
+        {str(idx) for idx in clustering_results.index}
+        - {str(idx) for idx in categorical_metadata.index}
+    )
+    raise SystemExit(
+        "validation_external.py: observation IDs do not match between metadata "
+        "(%d rows) and clustering results (%d rows); check for leading/trailing "
+        "spaces or spaces after commas in CSV IDs (pandas preserves them). "
+        "Only in metadata: %r; only in clusterings: %r"
+        % (len(categorical_metadata), len(clustering_results),
+           only_metadata[:5], only_clusterings[:5])
+    )
+
 # Reorder the rows of the clustering results DataFrame
 clustering_results = clustering_results.reindex(categorical_metadata.index)
 

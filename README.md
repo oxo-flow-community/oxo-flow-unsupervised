@@ -174,16 +174,19 @@ sampleB,treated,b2
 ```
 
 The first header cell is normally empty and the first column holds the row IDs
-(the fixture files use that form). Example (`samples_by_features = 0`):
+(the fixture files use that form). Example (`samples_by_features = 0`, without spaces after commas):
 
 ```csv
 # {sample}_data.csv
-, sampleA, sampleB
-feature1, 1.2, 0.5
-feature2, 0.0, 2.1
+,sampleA,sampleB
+feature1,1.2,0.5
+feature2,0.0,2.1
 ```
 
 The same `{sample}_labels.csv` with `sampleA`/`sampleB` row IDs applies.
+Do not add spaces after commas or around IDs: pandas preserves that
+whitespace while R's `data.table::fread` trims it, producing cross-tool ID
+mismatches.
 
 Contract rules:
 
@@ -191,8 +194,10 @@ Contract rules:
   exist in every `{sample}_labels.csv`; the PCA pairs plot and heatmap
   annotation use the **first** listed column, while `clustree_analysis_custom`
   and internal validation use **all** listed columns. Set it to your metadata
-  columns (for example `["group"]`) or `[]` to fall back to the first metadata
-  column for PCA/heatmap/validation (custom clustree then adds none).
+  columns (for example `["group"]`) or `[]`; an empty list falls back to the
+  first metadata column for PCA/heatmap/internal validation (custom clustree
+  then adds none). External validation (`validation_external`) ignores
+  `metadata_of_interest` and compares every categorical metadata column.
 - `features_to_plot` (default `[]`) holds feature column names from the matrix
   (post-orientation). The two `plot_dimred_features_*` rules run only when
   `plot_dimred_features = true`; when enabled, every requested feature must
@@ -200,9 +205,15 @@ Contract rules:
   the first 10 data columns.
 - `samples_by_features` in `config/annotation.csv` is exported provenance only;
   the run reads the global `[config]` key.
-- Use simple IDs (letters, digits, `_`, `.`); the R plotting scripts normalize
-  row names with `make.names()` and replace `-` with `.`, so spaces or
-  punctuation can mismatch across tools.
+- Use simple IDs (letters, digits, `_`, `.`) with no leading/trailing spaces or
+  spaces after commas in CSV files. Python readers (`pandas.read_csv`) preserve
+  whitespace, whereas R scripts read with `data.table::fread`, which trims it.
+  Only `scripts/plot_pca.R` applies `make.names()` to data/metadata row names
+  (and replaces `-` with `.` in metadata row names);
+  `scripts/validation_external.py` and `scripts/plot_interactive.py` replace
+  `-` with `.` when aligning metadata IDs; all other scripts expect exact IDs.
+  `validation_external.py` and `plot_interactive.py` fail closed when
+  observation IDs still do not match.
 
 ### Configuration
 
@@ -228,9 +239,9 @@ drive rule paths/arguments can be overridden with
 | `clustree_categorical_label_option` | `majority` | `clustree.categorical_label_option`; label aggregation for categorical metadata |
 | `clustree_numerical_aggregation_option` | `mean` | `clustree.numerical_aggregation_option`; aggregation for numeric metadata |
 | `sample_proportion` | `1` | `sample_proportion`; fraction (0, 1] of PCA rows sampled for internal validation (`1` = all rows, no subsampling) |
-| `metadata_of_interest` | `["target"]` | `metadata_of_interest`; must name columns present in `{sample}_labels.csv`; first entry drives PCA pairs/heatmap annotation, all entries drive clustree custom/internal validation |
+| `metadata_of_interest` | `["target"]` | `metadata_of_interest`; must name columns present in `{sample}_labels.csv`; first entry drives PCA pairs/heatmap annotation, all entries drive clustree custom/internal validation, and external validation compares every categorical metadata column |
 | `features_to_plot` | `[]` | `features_to_plot`; feature names to plot when `plot_dimred_features` is true (must exist in the matrix); empty list uses first 10 data columns |
-| `plot_dimred_features` | `false` | port switch: upstream gate `len(features_to_plot) > 0` (see porting note 7); default false |
+| `plot_dimred_features` | `false` | port switch replacing upstream gate `len(features_to_plot) > 0` (see porting note 7); when true the two feature-plot rules run regardless of `features_to_plot` (empty list uses first 10 data columns); default false |
 | `coord_fixed` / `scatterplot2d_size` / `scatterplot2d_alpha` | `0` / `1` / `1` | `coord_fixed` / `scatterplot2d.size` / `scatterplot2d.alpha`; plot aspect lock (0/1), point size, point alpha |
 
 Some upstream keys in the table are recorded for fidelity but are fixed in
@@ -255,6 +266,8 @@ metadata scatter plots always render every column of the metadata table.
 An empty list falls back to the first metadata column for the PCA pairs plot,
 heatmap annotation and internal validation; `clustree_analysis_custom` then
 adds no metadata columns (upstream skips that plot when the list is empty).
+External validation (`validation_external`) ignores `metadata_of_interest` and
+compares every categorical metadata column.
 
 ### Outputs
 
@@ -271,18 +284,21 @@ Per-sample outputs are written below
 | `{sample}/Leiden/` | per-parameter clustering CSVs and aggregated `Leiden_clusterings.csv` | default |
 | `{sample}/clustree/` | clustree PNGs (`default.png`, `custom.png`) and per-metadata plots under `metadata/` | default (custom adds no metadata columns when `metadata_of_interest` is empty) |
 | `{sample}/cluster_validation/` | external/internal index CSVs, TOPSIS-ranked `internal_indices_ranked.csv`, index heatmaps under `plots/` | default |
-| `{sample}/metadata_features.csv`, `{sample}/metadata_clusterings.csv` | aggregated per-sample tables | default |
+| `{sample}/metadata_features.csv` | matrix feature-column subset for feature plots (requested `features_to_plot` or the first 10 data columns) | default |
+| `{sample}/metadata_clusterings.csv` | per-observation Leiden clustering columns only (no metadata columns appended) | default |
 | `configs/{project_name}_annot.csv` | exported annotation file (copy of `config/annotation.csv`) | default |
 | `envs/*.yaml` | resolved conda environment snapshots (`conda env export` per env, 7 files) | default |
-| `{sample}/PCA/plots/.../features`, `{sample}/UMAP/plots/.../features` | per-feature dimension-reduction scatter plots | only when `plot_dimred_features = true` and `features_to_plot` is non-empty |
+| `{sample}/PCA/plots/.../features`, `{sample}/UMAP/plots/.../features` | per-feature dimension-reduction scatter plots | only when `plot_dimred_features = true`; an empty `features_to_plot` defaults to the first 10 data columns |
 
 **How to inspect results / QC.** Start with the tables rather than the images:
 
-1. `{sample}/metadata_clusterings.csv` — one row per observation with your
-   metadata columns and every Leiden clustering column; check row count and IDs
-   match your input matrix.
+1. `{sample}/metadata_clusterings.csv` — one row per observation with every
+   Leiden clustering column only (metadata is never appended); check row count
+   and IDs match your input matrix.
 2. `{sample}/Leiden/Leiden_clusterings.csv` — the full set of Leiden
-   partition-type/resolution clusterings before metadata is appended.
+   partition-type/resolution clusterings (clustering columns only, identical
+   in content to `metadata_clusterings.csv`; metadata is joined in memory only
+   by plotting/validation rules, never written into either CSV).
 3. `{sample}/cluster_validation/internal_indices_ranked.csv` — TOPSIS ranking
    of the six internal indices (Silhouette, Calinski-Harabasz, Dunn, C-index,
    Davies-Bouldin, BIC); the top-ranked rows indicate the most internally
@@ -298,8 +314,9 @@ Per-sample outputs are written below
 A healthy default run plans 59 of the 61 rules (the two
 `plot_dimred_features_*` rules are skipped until enabled), writes non-empty
 clustering/validation CSVs and plots, seven `envs/*.yaml` snapshots, and the
-annotation copy. Enable `plot_dimred_features = true` with a non-empty
-`features_to_plot` to run all 61 rules.
+annotation copy. Enable `plot_dimred_features = true` to run all 61 rules;
+with the default empty `features_to_plot`, the two feature-plot rules use the
+first 10 data columns.
 
 ## Source
 
@@ -397,11 +414,12 @@ of the default-parameter path is executed, none are stubbed):
    compares scalar config values (booleans, numbers, strings), not arrays, so
    the port carries the gate on `config.plot_dimred_features` (default
    `false`, matching the upstream default of an empty `features_to_plot`).
-   Enable it together with a non-empty `features_to_plot`. The script accepts
-   both the engine's space-separated list rendering and comma-separated
-   values, preserves the requested order, and fails closed if any requested
-   feature is absent from the matrix; an empty list retains the upstream
-   default of using the first 10 data columns.
+   Enable it with `plot_dimred_features = true`; the gate does not depend on
+   `features_to_plot` being non-empty, and an empty list retains the upstream
+   default of using the first 10 data columns. The script accepts both the
+   engine's space-separated list rendering and comma-separated values,
+   preserves the requested order, and fails closed if any requested feature is
+   absent from the matrix.
 8. **List-valued CLI parameters**: oxo-flow renders list config values as
    space-separated tokens. `scripts/args.R` collects all values after a flag
    (and also accepts comma-separated values), so multi-column
