@@ -3,13 +3,16 @@
 
 These tests are deliberately executable without the heavy scientific runtimes:
 pure parsing/selection helpers and source contracts run always; tests that
-exercise NumPy/SciPy, R, or renderers skip with a clear message when the
-corresponding runtime is absent.  The optional runtime tests are the ones run
-with the pinned environments (see README).
+exercise NumPy/SciPy, R, or renderers skip with a clear message on local
+machines when the corresponding runtime is absent.  The optional runtime tests
+are the ones run with the pinned environments (see README). CI installs the
+pinned Python deps and R closure and sets OXOFLOW_STRICT_TEST_DEPS=1, which
+turns a missing R dependency into a failure instead of a skip.
 
 Run from anywhere: python3 test/test_numerics_fixes.py
 """
 import csv
+import functools
 import importlib.util
 import os
 import re
@@ -23,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RSCRIPT = shutil.which("Rscript")
+STRICT_TEST_DEPS = os.environ.get("OXOFLOW_STRICT_TEST_DEPS") == "1"
 
 
 def load_script_module(rel, name):
@@ -52,6 +56,32 @@ def have_r_packages(*names):
     )
     proc = subprocess.run([RSCRIPT, "-e", expr], capture_output=True, text=True)
     return proc.returncode == 0 and proc.stdout.strip().endswith("TRUE")
+
+
+def require_r(available, reason):
+    """Gate an R-runtime test.
+
+    Local dev without the optional R runtime keeps the honest skip with its
+    explicit reason. In CI (OXOFLOW_STRICT_TEST_DEPS=1, set by ci.yml after
+    installing the Ubuntu R closure plus pinned clustree/clusterCrit) a
+    missing dependency fails the test instead of silently skipping it.
+    """
+    def decorate(fn):
+        if available:
+            return fn
+
+        @functools.wraps(fn)
+        def missing_runtime(self, *args, **kwargs):
+            if STRICT_TEST_DEPS:
+                self.fail(
+                    "CI is missing a required test dependency (%s); "
+                    "ci.yml must install the pinned test dependency closures"
+                    % reason)
+            self.skipTest(reason)
+
+        return missing_runtime
+
+    return decorate
 
 
 def write_csv(path, header, rows):
@@ -412,7 +442,7 @@ class TestValidationNonFinite(unittest.TestCase):
         self.assertIn("drop_nonfinite_rows", src)
         self.assertIn("np.isfinite", src)
 
-    @unittest.skipUnless(RSCRIPT, "Rscript not installed")
+    @require_r(RSCRIPT, "Rscript not installed")
     def test_single_cluster_bic_is_na_not_inf(self):
         script = r'''
 exprs <- parse("scripts/validation_internal.R")
@@ -505,7 +535,7 @@ class TestDocsAndDirectoryOutputs(unittest.TestCase):
             self.assertIn("reset_output_dir(", src, rel)
             self.assertIn('source(file.path(script_dir, "args.R"))', src, rel)
 
-    @unittest.skipUnless(RSCRIPT, "Rscript not installed")
+    @require_r(RSCRIPT, "Rscript not installed")
     def test_reset_output_dir_clears_stale_files_and_guards_unsafe_paths(self):
         with tempfile.TemporaryDirectory() as td:
             env = dict(os.environ)
@@ -530,7 +560,7 @@ cat("RESET_DIR_OK\n")
             self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
             self.assertIn("RESET_DIR_OK", proc.stdout)
 
-    @unittest.skipUnless(
+    @require_r(
         have_r_packages("ggplot2", "patchwork", "data.table"),
         "R packages ggplot2/patchwork/data.table not installed",
     )

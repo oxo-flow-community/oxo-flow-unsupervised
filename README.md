@@ -535,9 +535,22 @@ per-sample aggregation tests in `test/test_multi_sample.py` (two-sample
 script checks on two synthetic samples asserting per-sample rows/columns/
 values with no duplicates, and the duplicate-column failure when cross-sample
 inputs are mixed), and must exit 0. Tests that need the pinned scientific
-runtimes (numpy/scipy/pandas/pymcdm/R packages) skip with a message when those
-are not on the default path; run them with the matching environments to
-execute every optional test.
+runtimes (numpy/scipy/pandas/pymcdm and R packages) skip with a clear message
+when those are not on the default path, so run them with the matching
+environments to execute every optional test. CI installs the pinned Python
+deps and the R test closure — Ubuntu apt packages (`r-base-core`,
+`r-base-dev` for gfortran, `r-cran-ggplot2`, `r-cran-patchwork`,
+`r-cran-data.table`, and clustree's dependency closure) plus source installs
+of `clustree` 0.5.1 and `clusterCrit` 1.3.0 from the dated Posit Package
+Manager CRAN snapshot 2025-12-01 (SHA-256 verified, with `packageVersion` and
+`library()` assertions; these are the maintenance releases newer than the
+workflow env pins 0.5.0/1.2.8 because Ubuntu 26.04 apt ships ggplot2 4.0.2
+and clusterCrit 1.2.8 does not compile with Ubuntu's default
+`-Werror=format-security` flag) — and runs with `OXOFLOW_STRICT_TEST_DEPS=1`:
+the R-gated tests fail instead of skipping and `test/run.sh` rejects any skip
+summary, so CI executes all three test suites with zero skips.
+Local runs without those runtimes keep skipping honestly with their explicit
+reasons.
 
 ## License
 

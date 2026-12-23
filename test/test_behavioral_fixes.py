@@ -2,13 +2,16 @@
 """Behavioral regression tests for the port's analysis-script fixes.
 
 Stdlib-only core assertions run everywhere. Tests that need the pinned
-scientific runtimes (pymcdm/numpy/pandas, Rscript packages) are skipped with a
-clear message when those are unavailable; run with the pinned environments to
-execute them (see README).
+scientific runtimes (pymcdm/numpy/pandas, Rscript packages) skip with a
+clear message on local machines when those are unavailable; run with the
+pinned environments to execute them (see README). CI installs the pinned
+Python deps and R closure and sets OXOFLOW_STRICT_TEST_DEPS=1, which turns a
+missing R dependency into a failure instead of a skip.
 
 Run from anywhere: python3 test/test_behavioral_fixes.py
 """
 import csv
+import functools
 import importlib.util
 import math
 import os
@@ -23,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RSCRIPT = shutil.which("Rscript")
+STRICT_TEST_DEPS = os.environ.get("OXOFLOW_STRICT_TEST_DEPS") == "1"
 
 
 def load_script_module(rel, name):
@@ -52,6 +56,32 @@ def have_r_packages(*names):
     )
     proc = subprocess.run([RSCRIPT, "-e", expr], capture_output=True, text=True)
     return proc.returncode == 0 and proc.stdout.strip().endswith("TRUE")
+
+
+def require_r(available, reason):
+    """Gate an R-runtime test.
+
+    Local dev without the optional R runtime keeps the honest skip with its
+    explicit reason. In CI (OXOFLOW_STRICT_TEST_DEPS=1, set by ci.yml after
+    installing the Ubuntu R closure plus pinned clustree/clusterCrit) a
+    missing dependency fails the test instead of silently skipping it.
+    """
+    def decorate(fn):
+        if available:
+            return fn
+
+        @functools.wraps(fn)
+        def missing_runtime(self, *args, **kwargs):
+            if STRICT_TEST_DEPS:
+                self.fail(
+                    "CI is missing a required test dependency (%s); "
+                    "ci.yml must install the pinned test dependency closures"
+                    % reason)
+            self.skipTest(reason)
+
+        return missing_runtime
+
+    return decorate
 
 
 def write_csv(path, header, rows):
@@ -403,7 +433,7 @@ class TestLeidenKnnToAdj(unittest.TestCase):
 
 
 class TestRArgsHelpers(unittest.TestCase):
-    @unittest.skipUnless(RSCRIPT, "Rscript not installed")
+    @require_r(RSCRIPT, "Rscript not installed")
     def test_args_parsing_and_single_metadata_contract(self):
         script = r'''
 source("scripts/args.R")
@@ -430,7 +460,7 @@ cat("ARGS_HELPERS_OK\n")
 
 
 class TestValidationSampling(unittest.TestCase):
-    @unittest.skipUnless(RSCRIPT, "Rscript not installed")
+    @require_r(RSCRIPT, "Rscript not installed")
     def test_select_data_rows_reproducible_and_order_independent(self):
         script = r'''
 exprs <- parse("scripts/validation_internal.R")
@@ -462,7 +492,7 @@ cat("SAMPLING_HELPER_OK\n")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertIn("SAMPLING_HELPER_OK", proc.stdout)
 
-    @unittest.skipUnless(RSCRIPT, "Rscript not installed")
+    @require_r(RSCRIPT, "Rscript not installed")
     def test_select_data_rows_locale_independent_mixed_case(self):
         script = r'''
 exprs <- parse("scripts/validation_internal.R")
@@ -527,8 +557,8 @@ cat("selected_rev=", paste(rownames(mix_rev)[sel_rev], collapse = ","), "\n", se
             self.assertNotEqual(alt_res["default"], expected_radix)
             self.assertNotEqual(alt_res["default"], c_res["default"])
 
-    @unittest.skipUnless(have_r_packages("clusterCrit", "data.table"),
-                         "R packages clusterCrit/data.table not installed")
+    @require_r(have_r_packages("clusterCrit", "data.table"),
+               "R packages clusterCrit/data.table not installed")
     def test_validation_internal_metadata_and_subsampling(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
@@ -623,7 +653,7 @@ cat(paste(rownames(pca)[sel], collapse = ","), "\n")
 
 
 class TestClustreeRuntime(unittest.TestCase):
-    @unittest.skipUnless(
+    @require_r(
         have_r_packages("clustree", "patchwork", "data.table"),
         "R packages clustree/patchwork/data.table not installed",
     )
@@ -669,7 +699,7 @@ class TestClustreeRuntime(unittest.TestCase):
 
 
 class TestPlot2DRuntime(unittest.TestCase):
-    @unittest.skipUnless(
+    @require_r(
         have_r_packages("ggplot2", "patchwork", "data.table"),
         "R packages ggplot2/patchwork/data.table not installed",
     )
@@ -746,7 +776,7 @@ class TestReadmeOwnDataExamples(unittest.TestCase):
             self.assertEqual(list(features.columns), ["feature1", "feature2"])
             self.assertEqual(float(features.loc["sampleA", "feature1"]), 1.2)
 
-    @unittest.skipUnless(
+    @require_r(
         RSCRIPT and have_r_packages("data.table"),
         "Rscript/data.table not installed",
     )
@@ -792,7 +822,7 @@ class TestFeaturePlotFallbackRuntime(unittest.TestCase):
             self.assertEqual(list(out.index), ids)
             self.assertEqual(list(out.columns), cols[:10])
 
-    @unittest.skipUnless(
+    @require_r(
         have_python_modules("pandas") and RSCRIPT
         and have_r_packages("ggplot2", "patchwork", "data.table"),
         "pandas or R packages ggplot2/patchwork/data.table not installed",

@@ -7,7 +7,14 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # R apt closure + building clusterCrit from the pinned tarball add a few
+    # minutes on top of the ~1 minute Python/engine/test baseline.
+    timeout-minutes: 20
+    env:
+      # CI installs every pinned test dependency (Python + R below). In strict
+      # mode a missing runtime fails the gated test instead of silently
+      # skipping it; local runs without those runtimes still skip honestly.
+      OXOFLOW_STRICT_TEST_DEPS: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -24,10 +31,7 @@ jobs:
       # matplotlib/pymcdm-gated test when the module is missing, which
       # silently shrank CI coverage (15/27 behavioral tests skipped on the
       # bare runner). Install the Python deps pinned to the repo's own
-      # envs/pymcdm.yaml closure so those tests really execute. Tests whose
-      # R dependencies (Rscript + ggplot2/patchwork/data.table/clusterCrit)
-      # are absent keep skipping with explicit skip reasons — they are
-      # reported as skipped, never as passes.
+      # envs/pymcdm.yaml closure so those tests really execute.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
@@ -40,6 +44,68 @@ jobs:
             scipy==1.13.1 \
             matplotlib==3.10.9 \
             pymcdm==1.1.0
+
+      # The R-gated tests (Rscript helpers, plot_2d.R, clustree.R,
+      # validation_internal.R) skipped 11 tests in CI because the runner has
+      # no R. Install the real Ubuntu R packages where they exist: Rscript +
+      # build tools (r-base-dev brings gfortran, needed to compile
+      # clusterCrit's Fortran sources), ggplot2, patchwork, data.table, and
+      # clustree's dependency closure (ggraph, checkmate, igraph, dplyr,
+      # viridis, rlang, tidygraph, ggrepel).
+      - name: Install Ubuntu apt R and R package closure
+        run: |
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            r-base-core r-base-dev \
+            r-cran-ggplot2 r-cran-patchwork r-cran-data.table \
+            r-cran-ggraph r-cran-checkmate r-cran-igraph r-cran-dplyr \
+            r-cran-viridis r-cran-rlang r-cran-tidygraph r-cran-ggrepel
+
+      # Ubuntu 24.04 and 26.04 apt have no r-cran-clustree or
+      # r-cran-clustercrit. Install them from the dated Posit Package Manager
+      # CRAN snapshot 2025-12-01 (clusterCrit 1.3.0, clustree 0.5.1), pinned
+      # by URL + SHA-256. These are newer maintenance releases than the
+      # workflow env pins (envs/clusterCrit.yaml r-clustercrit=1.2.8,
+      # envs/clustree.yaml r-clustree=0.5.0): clustree 0.5.1 is the
+      # ggplot2>=3.4 compatibility release (Ubuntu apt supplies ggplot2 4.0.2),
+      # and clusterCrit 1.2.8 fails Ubuntu's default R compile flags
+      # (-Werror=format-security on its Rf_error(msg) call). packageVersion
+      # assertions and library() loads are verified in the next step, and all
+      # R-gated tests pass against these versions.
+      - name: Install pinned clustree and clusterCrit (dated P3M CRAN snapshot)
+        run: |
+          SNAP=https://packagemanager.posit.co/cran/2025-12-01/src/contrib
+          mkdir -p "$RUNNER_TEMP/Rlib"
+          cd "$RUNNER_TEMP"
+          curl -fL -o clusterCrit_1.3.0.tar.gz "$SNAP/clusterCrit_1.3.0.tar.gz"
+          echo "1ba94b0b84bca588788d09493a5d0b2d3a0a6b9d8c087643a71b6cccd70a5aaa  clusterCrit_1.3.0.tar.gz" | sha256sum -c -
+          curl -fL -o clustree_0.5.1.tar.gz "$SNAP/clustree_0.5.1.tar.gz"
+          echo "e25b1edd006978e7d0606b956bedc30b57d1eeb37ba85e268908f96a7b8824c7  clustree_0.5.1.tar.gz" | sha256sum -c -
+          R CMD INSTALL --library="$RUNNER_TEMP/Rlib" clusterCrit_1.3.0.tar.gz
+          R CMD INSTALL --library="$RUNNER_TEMP/Rlib" clustree_0.5.1.tar.gz
+          echo "R_LIBS_USER=$RUNNER_TEMP/Rlib" >> "$GITHUB_ENV"
+
+      - name: Verify R test closure (packageVersion assertions and library() loads)
+        run: |
+          Rscript -e '
+          stopifnot(getRversion() >= "3.6.0")
+          pinned <- c(clusterCrit = "1.3.0", clustree = "0.5.1")
+          for (pkg in names(pinned)) {
+            suppressPackageStartupMessages(library(pkg, character.only = TRUE))
+            got <- as.character(packageVersion(pkg))
+            if (!identical(got, pinned[[pkg]])) {
+              stop(sprintf("%s version %s != pinned %s", pkg, got, pinned[[pkg]]))
+            }
+            cat(sprintf("pinned %-12s %s library() OK\n", pkg, got))
+          }
+          for (pkg in c("ggplot2", "patchwork", "data.table", "ggraph",
+                        "checkmate", "igraph", "dplyr", "viridis", "rlang",
+                        "tidygraph", "ggrepel")) {
+            suppressPackageStartupMessages(library(pkg, character.only = TRUE))
+            cat(sprintf("apt    %-12s %s library() OK\n", pkg,
+                        as.character(packageVersion(pkg))))
+          }
+          '
 
       - name: Validate, lint, dry-run
         run: ./test/run.sh
