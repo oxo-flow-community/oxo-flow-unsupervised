@@ -46,13 +46,16 @@ echo "==> offline static regression checks (metadata, config/docs, rules, fixtur
     --dry-run-override "$TMP/dry-run-override.txt" \
     --debug "$TMP/debug.txt"
 
+# -v so every skip is listed with its explicit reason in CI logs — the
+# pandas/numpy/scipy/matplotlib/pymcdm-gated tests must actually execute
+# (CI installs those pinned deps), and only R-package-gated tests may skip.
 echo "==> behavioral regression tests (stdlib; optional pinned R/Python runtimes when available)"
-"$PYTHON" test/test_behavioral_fixes.py
+"$PYTHON" test/test_behavioral_fixes.py -v
 
 echo "==> scientific-numerics regression tests (connectivities, feature list, TOPSIS, env closure)"
-"$PYTHON" test/test_numerics_fixes.py
+"$PYTHON" test/test_numerics_fixes.py -v
 
 echo "==> multi-sample per-sample aggregation tests (engine debug DAG + executed scripts)"
-OXO="$OXO" "$PYTHON" test/test_multi_sample.py
+OXO="$OXO" "$PYTHON" test/test_multi_sample.py -v
 
 echo "PASS"

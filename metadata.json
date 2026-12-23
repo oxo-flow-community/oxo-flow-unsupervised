@@ -3,7 +3,7 @@
   "title": "Unsupervised analysis of omics matrices: PCA, UMAP, clustering and validation",
   "origin": "port",
   "rating": "live-verified",
-  "engine": "oxo-flow",
+  "engine": "snakemake",
   "source": {
     "repo": "epigen/unsupervised_analysis",
     "url": "https://github.com/epigen/unsupervised_analysis",
