@@ -46,16 +46,35 @@ echo "==> offline static regression checks (metadata, config/docs, rules, fixtur
     --dry-run-override "$TMP/dry-run-override.txt" \
     --debug "$TMP/debug.txt"
 
-# -v so every skip is listed with its explicit reason in CI logs — the
-# pandas/numpy/scipy/matplotlib/pymcdm-gated tests must actually execute
-# (CI installs those pinned deps), and only R-package-gated tests may skip.
-echo "==> behavioral regression tests (stdlib; optional pinned R/Python runtimes when available)"
-"$PYTHON" test/test_behavioral_fixes.py -v
+# -v so every gate is visible in CI logs. CI installs both the pinned Python
+# deps and the R test closure (see .github/workflows/ci.yml) and sets
+# OXOFLOW_STRICT_TEST_DEPS=1: the R-gated tests then fail instead of skipping,
+# and this runner additionally rejects any remaining skip summary in CI.
+# Local-dev runs without those optional runtimes keep honest skips with their
+# explicit reasons.
+run_suite() {
+    local label="$1"
+    shift
+    local log="$TMP/suite.log"
+    echo "==> $label"
+    if [ "${OXOFLOW_STRICT_TEST_DEPS:-0}" = "1" ]; then
+        "$@" 2>&1 | tee "$log"
+        if grep -qE "\.\.\. skipped |OK \(skipped=[1-9]" "$log"; then
+            echo "ERROR: skipped test(s) in strict CI mode" >&2
+            exit 1
+        fi
+    else
+        "$@"
+    fi
+}
 
-echo "==> scientific-numerics regression tests (connectivities, feature list, TOPSIS, env closure)"
-"$PYTHON" test/test_numerics_fixes.py -v
+run_suite "behavioral regression tests (stdlib; optional pinned R/Python runtimes when available)" \
+    "$PYTHON" test/test_behavioral_fixes.py -v
 
-echo "==> multi-sample per-sample aggregation tests (engine debug DAG + executed scripts)"
-OXO="$OXO" "$PYTHON" test/test_multi_sample.py -v
+run_suite "scientific-numerics regression tests (connectivities, feature list, TOPSIS, env closure)" \
+    "$PYTHON" test/test_numerics_fixes.py -v
+
+run_suite "multi-sample per-sample aggregation tests (engine debug DAG + executed scripts)" \
+    env OXO="$OXO" "$PYTHON" test/test_multi_sample.py -v
 
 echo "PASS"
