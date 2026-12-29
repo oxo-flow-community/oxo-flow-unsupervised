@@ -124,6 +124,66 @@ def rule_when(block):
     return m.group(1) if m else None
 
 
+ALIGNMENT_CONTRACTS = {
+    "scripts/plot_2d.R": {
+        "snippets": [
+            'metadata <- align_rows_by_id(data, metadata, "plot data", "metadata")',
+        ],
+        "before": ["tmp_data <- cbind(data, metadata[col])"],
+    },
+    "scripts/clustree.R": {
+        "snippets": [
+            'metadata <- align_rows_by_id(clusterings, metadata, "clusterings", "metadata")',
+        ],
+        "before": ["clusterings <- cbind(clusterings, metadata)"],
+    },
+    "scripts/validation_internal.R": {
+        "snippets": [
+            'clusterings <- align_rows_by_id(pca, clusterings, "PCA data", "clusterings"',
+            'metadata <- align_rows_by_id(pca, metadata, "PCA data", "metadata"',
+        ],
+        "before": ["clusterings <- cbind(clusterings, metadata_cat)"],
+    },
+    "scripts/plot_pca.R": {
+        "snippets": [
+            'metadata <- align_rows_by_id(data, metadata, "PCA data", "metadata")',
+        ],
+        "before": ["ggpairs("],
+    },
+    "scripts/plot_heatmap.R": {
+        "snippets": [
+            'data <- align_rows_to_ids(obs_ids, data,',
+            'data <- align_cols_to_ids(feat_ids, data,',
+            'metadata <- align_rows_to_ids(',
+        ],
+        "before": ["data <- scale(data)"],
+    },
+}
+
+
+def metadata_alignment_errors(rel, src):
+    """Return alignment-contract violations for a script source string."""
+    contract = ALIGNMENT_CONTRACTS.get(rel)
+    if not contract:
+        return []
+    errors = []
+    for snippet in contract["snippets"]:
+        pos = src.find(snippet)
+        if pos < 0:
+            errors.append(
+                "%s missing fail-closed observation-ID alignment call %r"
+                % (rel, snippet)
+            )
+            continue
+        for marker in contract["before"]:
+            mpos = src.find(marker)
+            if mpos >= 0 and pos > mpos:
+                errors.append(
+                    "%s ID alignment must run before %r" % (rel, marker)
+                )
+    return errors
+
+
 def env_dependencies(path):
     deps = []
     in_deps = False
@@ -440,6 +500,18 @@ def run_static_checks():
               % (name, script, sorted(set(required) - set(passed))))
         script_flags[name] = passed
 
+    # ---- fail-closed observation-ID alignment in every R metadata join ----
+    args_src = text("scripts/args.R")
+    for fn in ("align_rows_by_id", "align_rows_to_ids", "align_cols_to_ids"):
+        check(("%s <- function" % fn) in args_src,
+              "scripts/args.R missing %s helper" % fn)
+    for rel in ALIGNMENT_CONTRACTS:
+        for err in metadata_alignment_errors(rel, text(rel)):
+            check(False, err)
+    check("metadata_alignment_errors" in text("test/test_behavioral_fixes.py")
+          and "metadata_alignment_errors" in text("test/check_static.py"),
+          "static alignment guard lacks a mutation self-test")
+
     # ---- resource, report-caption and gate claims ---------------------
     report_count = len(re.findall(r'(?m)^report\s*=\s*"', src))
     check(report_count == 28, "expected 28 report captions, found %d" % report_count)
@@ -472,6 +544,14 @@ def run_static_checks():
           "plot_dimred_features default must remain false")
     check("default false" in readme,
           "README no longer documents plot_dimred_features default false")
+    check("test_feature_gate_engine.py" in text("test/run.sh"),
+          "test/run.sh does not execute the feature-gate branch test suite")
+    check("test/test_feature_gate_engine.py" in readme,
+          "README does not document the executed feature-gate test suite")
+    check("Fail-closed observation-ID alignment" in readme,
+          "README porting notes missing fail-closed ID alignment note")
+    check("reversed metadata row order gives byte-identical plot output" in readme,
+          "README note 14 overstates/omits reversed-metadata runtime evidence")
 
     # ---- corrected own-data / QC / feature-gate docs ------------------
     check("no metadata columns appended" in readme

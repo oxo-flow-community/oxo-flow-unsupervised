@@ -162,9 +162,11 @@ Each `{sample}_data.csv` is read with the first column as row IDs
 
 The matching `{sample}_labels.csv` is also read with the first column as row
 IDs and needs at least one metadata column. Its row IDs must match the
-observation IDs in the matrix table above and the rows should be in the same
-order as the observations; metadata column names must be valid identifiers
-without spaces.
+observation IDs in the matrix table above exactly; row order need not match
+because the metadata-joining scripts align rows by observation ID and fail
+closed on missing, duplicate, or empty IDs (and on extra IDs unless the
+consumer documents a downsampled/pre-subsampled view). Metadata column names
+must be valid identifiers without spaces.
 
 Example (`samples_by_features = 1`):
 
@@ -219,12 +221,18 @@ Contract rules:
 - Use simple IDs (letters, digits, `_`, `.`) with no leading/trailing spaces or
   spaces after commas in CSV files. Python readers (`pandas.read_csv`) preserve
   whitespace, whereas R scripts read with `data.table::fread`, which trims it.
-  Only `scripts/plot_pca.R` applies `make.names()` to data/metadata row names
-  (and replaces `-` with `.` in metadata row names);
-  `scripts/validation_external.py` and `scripts/plot_interactive.py` replace
-  `-` with `.` when aligning metadata IDs; all other scripts expect exact IDs.
+  `scripts/plot_pca.R` applies `make.names()` to data/metadata row names (and
+  replaces `-` with `.` in metadata row names); `scripts/validation_external.py`
+  and `scripts/plot_interactive.py` replace `-` with `.` when aligning metadata
+  IDs. Every R metadata join (`plot_2d.R`, `clustree.R`, `validation_internal.R`,
+  `plot_pca.R`, `plot_heatmap.R`) aligns rows by observation ID through
+  `scripts/args.R` (`align_rows_by_id` / `align_rows_to_ids` /
+  `align_cols_to_ids`), never positionally; `plot_heatmap.R` permits extra
+  source rows because its distance matrices may be downsampled, and
+  `validation_internal.R` permits extra source rows because its PCA input may
+  be a pre-subsampled view of the full tables. All these scripts plus
   `validation_external.py` and `plot_interactive.py` fail closed when
-  observation IDs still do not match.
+  observation IDs do not match.
 
 ### Configuration
 
@@ -394,14 +402,15 @@ of the default-parameter path is executed, none are stubbed):
 3. **Snakemake runtime object**: all scripts read their inputs/outputs/params
    as CLI arguments instead of the `snakemake` global. The analysis logic
    follows upstream with small robustness and determinism fixes documented in
-   notes 8-13: metadata-list parsing and empty-list guards in the R scripts
+   notes 8-14: metadata-list parsing and empty-list guards in the R scripts
    (note 8), locale-independent deterministic sampling in
    `validation_internal.R` (note 9), TOPSIS column validation/alignment in
    `mcdm_topsis.py` (note 10), string-name aggregation resolution in
    `clustree.R` (note 11), fuzzy-connectivity kNN graph construction in
-   `leiden_cluster.py` (note 12), and non-finite-index/directory-output
-   handling (note 13). R scripts share `scripts/args.R` for `--flag value`
-   parsing.
+   `leiden_cluster.py` (note 12), non-finite-index/directory-output handling
+   (note 13), and fail-closed observation-ID alignment plus the executed
+   feature-gate test (note 14). R scripts share `scripts/args.R` for `--flag
+   value` parsing.
 4. **Aggregation rules**: upstream `run:` blocks were ported to Python
    scripts with identical logic. All three per-sample aggregation rules
    (`aggregate_clustering_results`, `aggregate_all_clustering_results`,
@@ -482,6 +491,25 @@ of the default-parameter path is executed, none are stubbed):
     Directory-valued plot outputs are cleared/recreated through
     `reset_output_dir()` in `scripts/args.R` so reruns with changed
     metadata/panels cannot leave stale PNGs.
+14. **Fail-closed observation-ID alignment and executed feature gate**: R
+    metadata joins (`plot_2d.R`, `clustree.R`, `validation_internal.R`,
+    `plot_pca.R`, `plot_heatmap.R`) align rows by observation ID through
+    `scripts/args.R` (`align_rows_by_id` / `align_rows_to_ids` /
+    `align_cols_to_ids`) instead of positional `cbind`/indexing, and fail
+    closed on missing, duplicate, or empty IDs (extra rows are permitted only
+    for the documented downsampled/pre-subsampled consumers). Runtime tests verify
+    that reversed metadata row order gives byte-identical plot output and
+    identical internal-index values while a positional value swap changes
+    them; static-contract mutations ensure the alignment calls cannot be
+    silently removed or moved after a join. The two `plot_dimred_features_*`
+    rules are exercised end-to-end by `test/test_feature_gate_engine.py`:
+    the default `plot_dimred_features=false` run skips both rules, and an
+    enabled run executes both rule blocks from `main.oxoflow` through the
+    engine and `scripts/plot_2d.R` to their declared directory outputs
+    (10 PNGs each for the default first-10-column fallback). The <11-observation
+    early-exit branch of `scripts/umap_graph.py` (zero-byte sentinel without
+    calling `nearest_neighbors`) and the 11-observation boundary are executed
+    with a stubbed `umap` module.
 
 ### Remaining exclusions (with evidence)
 
@@ -534,7 +562,11 @@ per-sample aggregation tests in `test/test_multi_sample.py` (two-sample
 `oxo-flow debug` dependency isolation for every per-sample rule, executed
 script checks on two synthetic samples asserting per-sample rows/columns/
 values with no duplicates, and the duplicate-column failure when cross-sample
-inputs are mixed), and must exit 0. Tests that need the pinned scientific
+inputs are mixed), and the feature-gate branch execution tests in
+`test/test_feature_gate_engine.py` (real engine runs with
+`plot_dimred_features=false` and `true`, asserting both gated rules are
+skipped when off and produce their declared per-feature directory outputs
+when on), and must exit 0. Tests that need the pinned scientific
 runtimes (numpy/scipy/pandas/pymcdm and R packages) skip with a clear message
 when those are not on the default path, so run them with the matching
 environments to execute every optional test. CI installs the pinned Python
@@ -548,7 +580,7 @@ workflow env pins 0.5.0/1.2.8 because Ubuntu 26.04 apt ships ggplot2 4.0.2
 and clusterCrit 1.2.8 does not compile with Ubuntu's default
 `-Werror=format-security` flag) — and runs with `OXOFLOW_STRICT_TEST_DEPS=1`:
 the R-gated tests fail instead of skipping and `test/run.sh` rejects any skip
-summary, so CI executes all three test suites with zero skips.
+summary, so CI executes all four test suites with zero skips.
 Local runs without those runtimes keep skipping honestly with their explicit
 reasons.
 

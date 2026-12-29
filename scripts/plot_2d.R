@@ -41,6 +41,9 @@ reset_output_dir(plot_path)
 data <- data.frame(fread(file.path(data_path), header = TRUE), row.names = 1)[, 1:2]
 axes <- data.frame(fread(file.path(axes_path), header = TRUE), row.names = 1)[1:2, ]
 metadata <- data.frame(fread(file.path(metadata_path), header = TRUE), row.names = 1)
+# align metadata rows to the embedding's observation IDs (fails closed on
+# missing/extra/duplicate IDs; never join positionally)
+metadata <- align_rows_by_id(data, metadata, "plot data", "metadata")
 
 # plot specifications
 width <- 4

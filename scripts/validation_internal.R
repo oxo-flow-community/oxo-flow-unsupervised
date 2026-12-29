@@ -79,6 +79,15 @@ clusterings <- data.frame(fread(file.path(clusterings_path), header = TRUE), row
 pca_var <- data.frame(fread(file.path(pca_var_path), header = TRUE), row.names = 1)
 pca <- data.frame(fread(file.path(pca_path), header = TRUE), row.names = 1)
 
+# align clusterings and metadata to the PCA observation IDs (fails closed on
+# missing/duplicate IDs; never join positionally). Extra source rows are
+# allowed because the PCA input may legitimately be a pre-subsampled view of
+# the full clusterings/metadata tables.
+clusterings <- align_rows_by_id(pca, clusterings, "PCA data", "clusterings",
+                                allow_extra = TRUE)
+metadata <- align_rows_by_id(pca, metadata, "PCA data", "metadata",
+                             allow_extra = TRUE)
+
 ### USED BEFORE when PCA was not configurable
 # # load PCs that explain >90% of the variance in the data
 # # Find the first row where the cumulative sum is greater than 0.9

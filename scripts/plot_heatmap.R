@@ -52,9 +52,18 @@ if (samples_by_features == 0) {
   data <- t(data)
 }
 
-# filter data and metadata in case of downsampled observations and features
-data <- data[colnames(observations_distance), colnames(features_distance)]
-metadata <- metadata[colnames(observations_distance), , drop = FALSE]
+# filter/align data and metadata to the distance-matrix IDs (fails closed on
+# missing IDs; extra observations/features are the legitimate downsample case)
+obs_ids <- colnames(observations_distance)
+feat_ids <- colnames(features_distance)
+data <- align_rows_to_ids(obs_ids, data, "observation distance matrix", "data",
+                          allow_extra = TRUE)
+data <- align_cols_to_ids(feat_ids, data, "feature distance matrix", "data",
+                          allow_extra = TRUE)
+metadata <- align_rows_to_ids(
+  obs_ids, metadata, "observation distance matrix", "metadata",
+  allow_extra = TRUE
+)
 
 # scale data
 data <- scale(data)

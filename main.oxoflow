@@ -20,9 +20,10 @@ author = "oxo-flow-community"
 #   combination is an explicit rule (rule names carry the combination).
 # - scripts/ are the upstream scripts with the snakemake-object access block
 #   replaced by CLI arguments, plus the small robustness/determinism fixes
-#   documented in README porting notes 8-13 (metadata lists, deterministic
+#   documented in README porting notes 8-14 (metadata lists, deterministic
 #   sampling, TOPSIS non-finite handling, fuzzy-connectivity Leiden graph,
-#   feature-list parsing, directory-output cleanup, clustree strings).
+#   feature-list parsing, directory-output cleanup, clustree strings,
+#   fail-closed observation-ID alignment and the executed feature-gate test).
 
 [config]
 # RESOURCES (upstream config: mem/threads; recorded defaults — actual limits

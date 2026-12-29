@@ -60,8 +60,9 @@ if (all(is.na(metadata[[metadata_col]]))) {
 # make metadata rownames R "compatible"
 rownames(metadata) <- gsub(pattern = "-", replacement = ".", x = rownames(metadata))
 
-# align rows
-data <- data[rownames(metadata), ]
+# align metadata rows to PCA observation IDs (fails closed on
+# missing/extra/duplicate IDs; never join positionally)
+metadata <- align_rows_by_id(data, metadata, "PCA data", "metadata")
 
 data_axes <- data.frame(fread(file.path(axes_path), header = TRUE), row.names = 1)
 data_loadings <- data.frame(fread(file.path(loadings_path), header = TRUE), row.names = 1)

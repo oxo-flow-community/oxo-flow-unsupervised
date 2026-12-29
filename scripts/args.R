@@ -72,6 +72,85 @@ resolve_single_metadata_col <- function(args, flag, plot_label) {
   if (length(vals) == 0) NULL else vals[1]
 }
 
+check_observation_ids <- function(ids, expected_n, label) {
+  if (is.null(ids) || length(ids) != expected_n ||
+      any(is.na(ids)) || any(!nzchar(ids))) {
+    stop(sprintf(
+      "%s has no usable IDs in its names; cannot align by ID",
+      label
+    ), call. = FALSE)
+  }
+  duplicates <- unique(ids[duplicated(ids)])
+  if (length(duplicates) > 0) {
+    stop(sprintf(
+      "%s has duplicated IDs (e.g. %s); cannot align by ID",
+      label, paste(utils::head(duplicates, 5), collapse = ", ")
+    ), call. = FALSE)
+  }
+  ids
+}
+
+check_same_observation_ids <- function(ids, source_ids, ids_label, source_label,
+                                       allow_extra = FALSE) {
+  missing_ids <- setdiff(ids, source_ids)
+  if (length(missing_ids) > 0) {
+    stop(sprintf(
+      "%s is missing %d ID(s) present in %s (e.g. %s); cannot align by ID",
+      source_label, length(missing_ids), ids_label,
+      paste(utils::head(missing_ids, 5), collapse = ", ")
+    ), call. = FALSE)
+  }
+  if (!allow_extra) {
+    extra_ids <- setdiff(source_ids, ids)
+    if (length(extra_ids) > 0) {
+      stop(sprintf(
+        "%s has %d ID(s) not present in %s (e.g. %s); cannot align by ID",
+        source_label, length(extra_ids), ids_label,
+        paste(utils::head(extra_ids, 5), collapse = ", ")
+      ), call. = FALSE)
+    }
+  }
+  invisible(TRUE)
+}
+
+# Align a table's rows to an explicit observation-ID vector. Fails closed on
+# missing, duplicated, or empty IDs (and extra IDs unless allow_extra) instead
+# of silently recycling or attaching rows to the wrong observations.
+# allow_extra is for legitimately downsampled consumers (e.g. heatmaps that
+# use a subset of observations).
+align_rows_to_ids <- function(ids, source, ids_label, source_label,
+                              allow_extra = FALSE) {
+  ids <- as.character(ids)
+  check_observation_ids(ids, length(ids), ids_label)
+  source_ids <- check_observation_ids(rownames(source), nrow(source), source_label)
+  check_same_observation_ids(ids, source_ids, ids_label, source_label, allow_extra)
+  source[ids, , drop = FALSE]
+}
+
+# Align a table's columns to an explicit feature-ID vector (same fail-closed
+# contract as align_rows_to_ids).
+align_cols_to_ids <- function(ids, source, ids_label, source_label,
+                              allow_extra = FALSE) {
+  ids <- as.character(ids)
+  check_observation_ids(ids, length(ids), ids_label)
+  source_ids <- check_observation_ids(colnames(source), ncol(source), source_label)
+  check_same_observation_ids(ids, source_ids, ids_label, source_label, allow_extra)
+  source[, ids, drop = FALSE]
+}
+
+# Align rows of source to target's row order by observation ID. Upstream used
+# positional cbind(), which silently attached metadata from another
+# observation whenever input CSVs had a different row order. This helper
+# reorders source to target's row order and fails closed on any ID mismatch.
+align_rows_by_id <- function(target, source, target_label, source_label,
+                             allow_extra = FALSE) {
+  target_ids <- check_observation_ids(
+    rownames(target), nrow(target), target_label
+  )
+  align_rows_to_ids(target_ids, source, target_label, source_label,
+                    allow_extra = allow_extra)
+}
+
 # Remove and recreate a directory-valued rule output so reruns cannot leave
 # stale plots from a previous parameter/metadata set. Refuse unsafe targets
 # (empty, root, home, current working directory).

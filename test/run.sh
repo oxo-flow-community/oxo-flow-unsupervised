@@ -77,4 +77,7 @@ run_suite "scientific-numerics regression tests (connectivities, feature list, T
 run_suite "multi-sample per-sample aggregation tests (engine debug DAG + executed scripts)" \
     env OXO="$OXO" "$PYTHON" test/test_multi_sample.py -v
 
+run_suite "feature-gate branch execution tests (engine run with when gate false/true)" \
+    env OXO="$OXO" "$PYTHON" test/test_feature_gate_engine.py -v
+
 echo "PASS"
