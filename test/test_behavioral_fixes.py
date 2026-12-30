@@ -1108,8 +1108,13 @@ class TestPlotPcaRuntime(unittest.TestCase):
                         "--metadata-of-interest", "target",
                         "--size", "10", "--alpha", "2",
                     ],
-                    check=check, capture_output=True, text=True,
+                    capture_output=True, text=True,
                 )
+                if check and proc.returncode != 0:
+                    self.fail(
+                        "plot_pca.R failed (exit %d)\nSTDOUT:\n%s\nSTDERR:\n%s"
+                        % (proc.returncode, proc.stdout, proc.stderr)
+                    )
                 return proc, outdir
 
             _, out_aligned = run("data.csv", "aligned", "out_aligned")
