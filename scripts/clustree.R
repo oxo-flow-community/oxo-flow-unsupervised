@@ -118,11 +118,14 @@ plot_clustree <- function(data, col) {
 # metadata <- read.csv(file=file.path(metadata_path), row.names=1, header=TRUE)
 clusterings <- data.frame(fread(file.path(clustering_path), header = TRUE), row.names = 1)
 metadata <- data.frame(fread(file.path(metadata_path), header = TRUE), row.names = 1)
+# align metadata rows to clustering observation IDs (fails closed on
+# missing/extra/duplicate IDs; never join positionally)
+metadata <- align_rows_by_id(clusterings, metadata, "clusterings", "metadata")
 
 ### transform data
 
-# sort (rows by clustering rownames and) columns by alphabet -> rows should be sorted correctly in all cases
-metadata <- metadata[, sort(colnames(metadata)), drop = FALSE] # rownames(clusterings)
+# sort columns by alphabet; rows are already aligned to clusterings by ID
+metadata <- metadata[, sort(colnames(metadata)), drop = FALSE]
 
 # transform metadata
 if (content == "metadata") {

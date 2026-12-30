@@ -124,6 +124,123 @@ def rule_when(block):
     return m.group(1) if m else None
 
 
+ALIGNMENT_CONTRACTS = {
+    "scripts/plot_2d.R": [{
+        "snippets": [
+            'metadata <- align_rows_by_id(data, metadata, "plot data", "metadata")',
+        ],
+        "before": ["tmp_data <- cbind(data, metadata[col])"],
+    }],
+    "scripts/clustree.R": [{
+        "snippets": [
+            'metadata <- align_rows_by_id(clusterings, metadata, "clusterings", "metadata")',
+        ],
+        "before": ["clusterings <- cbind(clusterings, metadata)"],
+    }],
+    "scripts/validation_internal.R": [{
+        "snippets": [
+            'clusterings <- align_rows_by_id(pca, clusterings, "PCA data", "clusterings"',
+            'metadata <- align_rows_by_id(pca, metadata, "PCA data", "metadata"',
+        ],
+        "before": ["clusterings <- cbind(clusterings, metadata_cat)"],
+    }],
+    "scripts/plot_pca.R": [
+        {
+            "snippets": [
+                'check_observation_ids(rownames(data), nrow(data), "PCA data")',
+                'check_observation_ids(rownames(metadata), nrow(metadata), "metadata")',
+            ],
+            "before": [
+                "rownames(data) <- make.names(rownames(data))",
+                "rownames(metadata) <- make.names(rownames(metadata))",
+            ],
+        },
+        {
+            "snippets": [
+                'metadata <- align_rows_by_id(data, metadata, "PCA data", "metadata")',
+            ],
+            "after": [
+                'rownames(metadata) <- gsub(pattern = "-", replacement = ".", x = rownames(metadata))',
+            ],
+            "before": ["ggpairs("],
+        },
+    ],
+    "scripts/plot_heatmap.R": [{
+        "snippets": [
+            'data <- align_rows_to_ids(obs_ids, data,',
+            'data <- align_cols_to_ids(feat_ids, data,',
+            'metadata <- align_rows_to_ids(',
+        ],
+        "before": ["data <- scale(data)"],
+    }],
+}
+
+
+PCA_LOADING_ORDER_SNIPPETS = [
+    'loadings_x <- data_loadings[[paste0("PC_", tmp_x)]]',
+    'loadings_y <- data_loadings[[paste0("PC_", tmp_y)]]',
+    'top_features <- rownames(data_loadings)[order(-(loadings_x^2 + loadings_y^2))][1:10]',
+    'loadings_i <- data_loadings[[paste0("PC_", i)]]',
+    'top_features <- rownames(data_loadings)[order(-abs(loadings_i))][1:10]',
+]
+
+
+def pca_loading_order_errors(src):
+    """PCA loading ranking must extract numeric vectors before order()."""
+    errors = []
+    for snippet in PCA_LOADING_ORDER_SNIPPETS:
+        if snippet not in src:
+            errors.append(
+                "scripts/plot_pca.R missing numeric-vector loading rank %r"
+                % snippet
+            )
+    if re.search(r"order\([^\n]*data_loadings\[paste0", src):
+        errors.append(
+            "scripts/plot_pca.R passes a data.frame to order() while ranking loadings"
+        )
+    return errors
+
+
+def metadata_alignment_errors(rel, src):
+    """Return alignment-contract violations for a script source string."""
+    contracts = ALIGNMENT_CONTRACTS.get(rel)
+    if not contracts:
+        return []
+    errors = []
+    for contract in contracts:
+        for snippet in contract["snippets"]:
+            pos = src.find(snippet)
+            if pos < 0:
+                errors.append(
+                    "%s missing fail-closed observation-ID alignment call %r"
+                    % (rel, snippet)
+                )
+                continue
+            for marker in contract.get("before", []):
+                mpos = src.find(marker)
+                if mpos < 0:
+                    errors.append(
+                        "%s missing ID-alignment ordering marker %r"
+                        % (rel, marker)
+                    )
+                elif pos > mpos:
+                    errors.append(
+                        "%s ID alignment must run before %r" % (rel, marker)
+                    )
+            for marker in contract.get("after", []):
+                apos = src.find(marker)
+                if apos < 0:
+                    errors.append(
+                        "%s missing ID-alignment ordering marker %r"
+                        % (rel, marker)
+                    )
+                elif pos < apos:
+                    errors.append(
+                        "%s ID alignment must run after %r" % (rel, marker)
+                    )
+    return errors
+
+
 def env_dependencies(path):
     deps = []
     in_deps = False
@@ -440,6 +557,22 @@ def run_static_checks():
               % (name, script, sorted(set(required) - set(passed))))
         script_flags[name] = passed
 
+    # ---- fail-closed observation-ID alignment in every R metadata join ----
+    args_src = text("scripts/args.R")
+    for fn in ("align_rows_by_id", "align_rows_to_ids", "align_cols_to_ids"):
+        check(("%s <- function" % fn) in args_src,
+              "scripts/args.R missing %s helper" % fn)
+    for rel in ALIGNMENT_CONTRACTS:
+        for err in metadata_alignment_errors(rel, text(rel)):
+            check(False, err)
+    check("metadata_alignment_errors" in text("test/test_behavioral_fixes.py")
+          and "metadata_alignment_errors" in text("test/check_static.py"),
+          "static alignment guard lacks a mutation self-test")
+    for err in pca_loading_order_errors(text("scripts/plot_pca.R")):
+        check(False, err)
+    check("pca_loading_order_errors" in text("test/test_behavioral_fixes.py"),
+          "PCA loading-order guard lacks a mutation self-test")
+
     # ---- resource, report-caption and gate claims ---------------------
     report_count = len(re.findall(r'(?m)^report\s*=\s*"', src))
     check(report_count == 28, "expected 28 report captions, found %d" % report_count)
@@ -472,6 +605,14 @@ def run_static_checks():
           "plot_dimred_features default must remain false")
     check("default false" in readme,
           "README no longer documents plot_dimred_features default false")
+    check("test_feature_gate_engine.py" in text("test/run.sh"),
+          "test/run.sh does not execute the feature-gate branch test suite")
+    check("test/test_feature_gate_engine.py" in readme,
+          "README does not document the executed feature-gate test suite")
+    check("Fail-closed observation-ID alignment" in readme,
+          "README porting notes missing fail-closed ID alignment note")
+    check("reversed metadata row order gives byte-identical plot output" in readme,
+          "README note 14 overstates/omits reversed-metadata runtime evidence")
 
     # ---- corrected own-data / QC / feature-gate docs ------------------
     check("no metadata columns appended" in readme
