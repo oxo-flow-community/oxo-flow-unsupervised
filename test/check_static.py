@@ -176,6 +176,31 @@ ALIGNMENT_CONTRACTS = {
 }
 
 
+PCA_LOADING_ORDER_SNIPPETS = [
+    'loadings_x <- data_loadings[[paste0("PC_", tmp_x)]]',
+    'loadings_y <- data_loadings[[paste0("PC_", tmp_y)]]',
+    'top_features <- rownames(data_loadings)[order(-(loadings_x^2 + loadings_y^2))][1:10]',
+    'loadings_i <- data_loadings[[paste0("PC_", i)]]',
+    'top_features <- rownames(data_loadings)[order(-abs(loadings_i))][1:10]',
+]
+
+
+def pca_loading_order_errors(src):
+    """PCA loading ranking must extract numeric vectors before order()."""
+    errors = []
+    for snippet in PCA_LOADING_ORDER_SNIPPETS:
+        if snippet not in src:
+            errors.append(
+                "scripts/plot_pca.R missing numeric-vector loading rank %r"
+                % snippet
+            )
+    if re.search(r"order\([^\n]*data_loadings\[paste0", src):
+        errors.append(
+            "scripts/plot_pca.R passes a data.frame to order() while ranking loadings"
+        )
+    return errors
+
+
 def metadata_alignment_errors(rel, src):
     """Return alignment-contract violations for a script source string."""
     contracts = ALIGNMENT_CONTRACTS.get(rel)
@@ -543,6 +568,10 @@ def run_static_checks():
     check("metadata_alignment_errors" in text("test/test_behavioral_fixes.py")
           and "metadata_alignment_errors" in text("test/check_static.py"),
           "static alignment guard lacks a mutation self-test")
+    for err in pca_loading_order_errors(text("scripts/plot_pca.R")):
+        check(False, err)
+    check("pca_loading_order_errors" in text("test/test_behavioral_fixes.py"),
+          "PCA loading-order guard lacks a mutation self-test")
 
     # ---- resource, report-caption and gate claims ---------------------
     report_count = len(re.findall(r'(?m)^report\s*=\s*"', src))

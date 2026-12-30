@@ -1481,6 +1481,32 @@ class TestStaticContracts(unittest.TestCase):
                 rel,
             )
 
+    def test_pca_loading_order_contract_catches_mutations(self):
+        check_static = load_script_module(
+            "test/check_static.py", "check_static_pca_loading_order"
+        )
+        rel = "scripts/plot_pca.R"
+        src = (ROOT / rel).read_text(encoding="utf-8")
+        self.assertEqual(check_static.pca_loading_order_errors(src), [])
+        removed = src
+        for line in (
+            '  loadings_x <- data_loadings[[paste0("PC_", tmp_x)]]\n',
+            '  loadings_y <- data_loadings[[paste0("PC_", tmp_y)]]\n',
+            '  loadings_i <- data_loadings[[paste0("PC_", i)]]\n',
+        ):
+            self.assertIn(line, removed)
+            removed = removed.replace(line, "", 1)
+        self.assertNotEqual(removed, src)
+        self.assertTrue(check_static.pca_loading_order_errors(removed))
+        direct = src.replace(
+            '  loadings_i <- data_loadings[[paste0("PC_", i)]]\n'
+            '  top_features <- rownames(data_loadings)[order(-abs(loadings_i))][1:10]',
+            '  top_features <- rownames(data_loadings)[order(-abs(data_loadings[paste0("PC_", i)]))][1:10]',
+            1,
+        )
+        self.assertNotEqual(direct, src)
+        self.assertTrue(check_static.pca_loading_order_errors(direct))
+
     def test_validation_sampling_rng_pinned(self):
         src = (ROOT / "scripts/validation_internal.R").read_text(encoding="utf-8")
         check_validation_sampling_source(src)

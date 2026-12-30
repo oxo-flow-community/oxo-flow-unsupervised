@@ -253,8 +253,11 @@ for (i in 1:(n_dim - 1)) {
   tmp_x <- i
   tmp_y <- i + 1
 
-  # determine top 10 features per PC combination
-  top_features <- rownames(data_loadings)[order(-(data_loadings[paste0("PC_", tmp_x)]^2 + data_loadings[paste0("PC_", tmp_y)]^2))][1:10]
+  # determine top 10 features per PC combination; extract numeric vectors
+  # explicitly so order() never receives a data.frame (R >= 4.3 errors)
+  loadings_x <- data_loadings[[paste0("PC_", tmp_x)]]
+  loadings_y <- data_loadings[[paste0("PC_", tmp_y)]]
+  top_features <- rownames(data_loadings)[order(-(loadings_x^2 + loadings_y^2))][1:10]
 
   # subset data
   tmp_loadings <- data_loadings[top_features, c(paste0("PC_", tmp_x), paste0("PC_", tmp_y))]
@@ -300,9 +303,10 @@ width_panel <- n_col * 3
 lollipops <- list()
 
 for (i in 1:n_dim) {
-  # determine top 10 features per PC
-  #     top_features <- rownames(data_loadings)[order(-(data_loadings[paste0("PC_",i)]^2))][1:10]
-  top_features <- rownames(data_loadings)[order(-abs(data_loadings[paste0("PC_", i)]))][1:10]
+  # determine top 10 features per PC; extract a numeric vector so order()
+  # never receives a data.frame (R >= 4.3 errors)
+  loadings_i <- data_loadings[[paste0("PC_", i)]]
+  top_features <- rownames(data_loadings)[order(-abs(loadings_i))][1:10]
 
   # subset data
   tmp_loadings <- data_loadings[top_features, paste0("PC_", i), drop = FALSE]
