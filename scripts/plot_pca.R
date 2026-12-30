@@ -36,6 +36,11 @@ metadata_col <- resolve_single_metadata_col(
 data <- data.frame(fread(file.path(data_path), header = TRUE), row.names = 1)
 metadata <- data.frame(fread(file.path(metadata_path), header = TRUE), row.names = 1)
 
+# validate raw observation IDs before make.names() can rewrite an empty ID
+# into a syntactically valid one (e.g. "" -> "X") and hide a missing ID
+check_observation_ids(rownames(data), nrow(data), "PCA data")
+check_observation_ids(rownames(metadata), nrow(metadata), "metadata")
+
 # make rownames (R) syntactically valid
 rownames(data) <- make.names(rownames(data))
 rownames(metadata) <- make.names(rownames(metadata))

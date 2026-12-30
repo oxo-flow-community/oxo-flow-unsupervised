@@ -1031,6 +1031,124 @@ class TestPlot2DRuntime(unittest.TestCase):
                 self.assertEqual(list(out.glob("*.png")), [], name)
 
 
+class TestPlotPcaRuntime(unittest.TestCase):
+    @require_r(
+        have_r_packages("ggplot2", "patchwork", "GGally", "ggrepel", "data.table"),
+        "R packages ggplot2/patchwork/GGally/ggrepel/data.table not installed",
+    )
+    def test_metadata_alignment_raw_ids_and_fail_closed(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            n = 8
+            ids = ["obs_%d" % i for i in range(n)]
+            cols = ["PC_1", "PC_2", "PC_3"]
+
+            def data_rows(obs_ids):
+                return [
+                    [obs, round(math.sin(i + 1), 3),
+                     round(math.cos(i + 1), 3), round((i + 1) * 0.1, 3)]
+                    for i, obs in enumerate(obs_ids)
+                ]
+
+            write_csv(td / "data.csv", [""] + cols, data_rows(ids))
+            write_csv(td / "data_rawX.csv", [""] + cols,
+                      data_rows(["X"] + ids[1:]))
+            write_csv(td / "data_rawempty.csv", [""] + cols,
+                      data_rows([""] + ids[1:]))
+            write_csv(td / "var.csv", ["", "0"],
+                      [["0", "0.6"], ["1", "0.3"], ["2", "0.1"]])
+            write_csv(td / "axes.csv", ["", "label"],
+                      [["0", "PC1 (60%)"], ["1", "PC2 (30%)"], ["2", "PC3 (10%)"]])
+            write_csv(
+                td / "loadings.csv",
+                [""] + cols,
+                [["f%02d" % j, round(math.sin(j + 1), 3),
+                  round(math.cos(j + 1), 3), round((j % 5 - 2) * 0.1, 3)]
+                 for j in range(12)],
+            )
+
+            mapping = {obs: ("A" if i < 4 else "B") for i, obs in enumerate(ids)}
+            aligned = [[obs, mapping[obs]] for obs in ids]
+            reversed_rows = list(reversed(aligned))
+            swapped = [row[:] for row in aligned]
+            swapped[0][1], swapped[4][1] = swapped[4][1], swapped[0][1]
+            for name, rows in (
+                ("aligned", aligned),
+                ("reversed", reversed_rows),
+                ("swapped", swapped),
+                ("missing", aligned[:-1]),
+                ("extra", aligned + [["obs_extra", "A"]]),
+            ):
+                write_csv(td / ("meta_%s.csv" % name), ["", "target"], rows)
+            write_csv(td / "meta_rawX.csv", ["", "target"],
+                      [["X", "A"]] + aligned[1:])
+            write_csv(td / "meta_rawempty.csv", ["", "target"],
+                      [["", "A"]] + aligned[1:])
+
+            output_names = (
+                "variance.png", "pairs.png", "loadings.png",
+                "loadings_lollipop.png",
+            )
+
+            def run(data_name, meta_name, out_name, check=True):
+                outdir = td / out_name
+                outdir.mkdir()
+                proc = subprocess.run(
+                    [
+                        RSCRIPT, str(ROOT / "scripts/plot_pca.R"),
+                        "--data", str(td / data_name),
+                        "--var", str(td / "var.csv"),
+                        "--axes", str(td / "axes.csv"),
+                        "--loadings", str(td / "loadings.csv"),
+                        "--metadata", str(td / ("meta_%s.csv" % meta_name)),
+                        "--out-variance", str(outdir / "variance.png"),
+                        "--out-pairs", str(outdir / "pairs.png"),
+                        "--out-loadings", str(outdir / "loadings.png"),
+                        "--out-lollipop", str(outdir / "loadings_lollipop.png"),
+                        "--metadata-of-interest", "target",
+                        "--size", "10", "--alpha", "2",
+                    ],
+                    check=check, capture_output=True, text=True,
+                )
+                return proc, outdir
+
+            _, out_aligned = run("data.csv", "aligned", "out_aligned")
+            _, out_reversed = run("data.csv", "reversed", "out_reversed")
+            _, out_swapped = run("data.csv", "swapped", "out_swapped")
+            for name in output_names:
+                self.assertTrue((out_aligned / name).is_file(), name)
+                width, height = png_size(out_aligned / name)
+                self.assertGreater(width, 0, name)
+                self.assertGreater(height, 0, name)
+            aligned_pairs = (out_aligned / "pairs.png").read_bytes()
+            self.assertEqual(
+                (out_reversed / "pairs.png").read_bytes(), aligned_pairs
+            )
+            self.assertNotEqual(
+                (out_swapped / "pairs.png").read_bytes(), aligned_pairs
+            )
+
+            # Missing/extra IDs and empty raw IDs must fail closed. The raw
+            # empty ID cases would have passed before validation because
+            # make.names("") rewrites the ID to "X".
+            for label, data_name, meta_name in (
+                ("missing", "data.csv", "missing"),
+                ("extra", "data.csv", "extra"),
+                ("data_rawempty", "data_rawempty.csv", "rawX"),
+                ("meta_rawempty", "data_rawX.csv", "rawempty"),
+            ):
+                proc, outdir = run(data_name, meta_name,
+                                   "fail_%s" % label, check=False)
+                self.assertNotEqual(proc.returncode, 0, label)
+                self.assertIn(
+                    "cannot align by ID", proc.stderr + proc.stdout, label
+                )
+                self.assertEqual(
+                    [p.name for p in outdir.iterdir() if p.suffix == ".png"],
+                    [], label,
+                )
+
+
 class TestReadmeOwnDataExamples(unittest.TestCase):
     @unittest.skipUnless(have_python_modules("pandas"), "pandas not installed")
     def test_sbf0_example_ids_match_labels_in_pandas_and_subset_data(self):
@@ -1327,7 +1445,8 @@ class TestStaticContracts(unittest.TestCase):
             src = (ROOT / rel).read_text(encoding="utf-8")
             self.assertEqual(check_static.metadata_alignment_errors(rel, src), [], rel)
             removed = re.sub(
-                r"(?m)^.*align_(?:rows|cols)_(?:by_id|to_ids)\(.*$",
+                r"(?m)^.*(?:align_(?:rows|cols)_(?:by_id|to_ids)\(|"
+                r"check_observation_ids\(rownames).*$",
                 "# alignment removed",
                 src,
             )
@@ -1337,7 +1456,11 @@ class TestStaticContracts(unittest.TestCase):
                 rel,
             )
             # moving the alignment call after the join must also be rejected
-            snippets = check_static.ALIGNMENT_CONTRACTS[rel]["snippets"]
+            snippets = [
+                snippet
+                for contract in check_static.ALIGNMENT_CONTRACTS[rel]
+                for snippet in contract["snippets"]
+            ]
             moved = src
             for snippet in snippets:
                 line = next(
@@ -1407,6 +1530,7 @@ class TestStaticContracts(unittest.TestCase):
             src,
         )
         self.assertIn("sha256sum -c -", src)
+        self.assertIn("r-cran-ggally", src)
         self.assertNotIn("releases/latest/download", src)
 
     def test_readme_documents_metadata_contract(self):

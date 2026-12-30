@@ -221,8 +221,9 @@ Contract rules:
 - Use simple IDs (letters, digits, `_`, `.`) with no leading/trailing spaces or
   spaces after commas in CSV files. Python readers (`pandas.read_csv`) preserve
   whitespace, whereas R scripts read with `data.table::fread`, which trims it.
-  `scripts/plot_pca.R` applies `make.names()` to data/metadata row names (and
-  replaces `-` with `.` in metadata row names); `scripts/validation_external.py`
+  `scripts/plot_pca.R` validates raw row IDs (rejecting missing, empty,
+  duplicated IDs) before applying `make.names()` to data/metadata row names
+  (and replaces `-` with `.` in metadata row names); `scripts/validation_external.py`
   and `scripts/plot_interactive.py` replace `-` with `.` when aligning metadata
   IDs. Every R metadata join (`plot_2d.R`, `clustree.R`, `validation_internal.R`,
   `plot_pca.R`, `plot_heatmap.R`) aligns rows by observation ID through
@@ -497,19 +498,27 @@ of the default-parameter path is executed, none are stubbed):
     `scripts/args.R` (`align_rows_by_id` / `align_rows_to_ids` /
     `align_cols_to_ids`) instead of positional `cbind`/indexing, and fail
     closed on missing, duplicate, or empty IDs (extra rows are permitted only
-    for the documented downsampled/pre-subsampled consumers). Runtime tests verify
-    that reversed metadata row order gives byte-identical plot output and
-    identical internal-index values while a positional value swap changes
-    them; static-contract mutations ensure the alignment calls cannot be
-    silently removed or moved after a join. The two `plot_dimred_features_*`
-    rules are exercised end-to-end by `test/test_feature_gate_engine.py`:
-    the default `plot_dimred_features=false` run skips both rules, and an
-    enabled run executes both rule blocks from `main.oxoflow` through the
-    engine and `scripts/plot_2d.R` to their declared directory outputs
-    (10 PNGs each for the default first-10-column fallback). The <11-observation
-    early-exit branch of `scripts/umap_graph.py` (zero-byte sentinel without
-    calling `nearest_neighbors`) and the 11-observation boundary are executed
-    with a stubbed `umap` module.
+    for the documented downsampled/pre-subsampled consumers); `plot_pca.R`
+    additionally validates raw rownames before `make.names()` so an empty ID
+    cannot be rewritten to `"X"` and silently aligned. Runtime tests execute
+    `plot_2d.R`, `clustree.R`, `validation_internal.R`, and `plot_pca.R`,
+    verifying that reversed metadata row order gives byte-identical plot output
+    and identical internal-index values while a positional value swap
+    changes them, and that missing, extra, duplicate, or raw-empty IDs fail
+    closed. `plot_heatmap.R`
+    is guarded by the static alignment contract and the shared helper tests
+    (full ComplexHeatmap scan-edge rendering is not run in CI). Static-contract
+    mutations ensure the alignment calls cannot be silently removed, moved
+    after a join, or have an absent ordering marker ignored. The two
+    `plot_dimred_features_*` rules are exercised end-to-end by
+    `test/test_feature_gate_engine.py`: the default
+    `plot_dimred_features=false` run skips both rules, and an enabled run
+    executes both rule blocks from `main.oxoflow` through the engine and
+    `scripts/plot_2d.R` to their declared directory outputs (10 PNGs each for
+    the default first-10-column fallback). The <11-observation early-exit branch
+    of `scripts/umap_graph.py` (zero-byte sentinel without calling
+    `nearest_neighbors`) and the 11-observation boundary are executed with a
+    stubbed `umap` module.
 
 ### Remaining exclusions (with evidence)
 
@@ -553,7 +562,10 @@ table, rule structure, script CLI flags, env pins, digits fixture truth), and
 the behavioral regression tests in `test/test_behavioral_fixes.py` (TOPSIS index
 type validation and numeric ranking, kNN adjacency source rows, R list-argument
 parsing, deterministic internal-validation sampling, metadata-column
-contracts, clustree aggregation functions, and CI engine pinning), and the
+contracts, fail-closed observation-ID alignment runtime/fail-closed tests for
+`plot_2d.R`/`clustree.R`/`validation_internal.R`/`plot_pca.R`, the small-data
+`umap_graph.py` sentinel boundary, clustree aggregation functions, and CI
+engine pinning), and the
 scientific-numerics regression tests in `test/test_numerics_fixes.py`
 (fuzzy-connectivity Leiden weights, feature-list parsing/order/fail-closed
 behavior, single-cluster BIC/TOPSIS non-finite handling, exact environment
@@ -572,7 +584,7 @@ when those are not on the default path, so run them with the matching
 environments to execute every optional test. CI installs the pinned Python
 deps and the R test closure — Ubuntu apt packages (`r-base-core`,
 `r-base-dev` for gfortran, `r-cran-ggplot2`, `r-cran-patchwork`,
-`r-cran-data.table`, and clustree's dependency closure) plus source installs
+`r-cran-data.table`, `r-cran-ggally`, and clustree's dependency closure) plus source installs
 of `clustree` 0.5.1 and `clusterCrit` 1.3.0 from the dated Posit Package
 Manager CRAN snapshot 2025-12-01 (SHA-256 verified, with `packageVersion` and
 `library()` assertions; these are the maintenance releases newer than the

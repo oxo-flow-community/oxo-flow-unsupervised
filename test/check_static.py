@@ -125,62 +125,94 @@ def rule_when(block):
 
 
 ALIGNMENT_CONTRACTS = {
-    "scripts/plot_2d.R": {
+    "scripts/plot_2d.R": [{
         "snippets": [
             'metadata <- align_rows_by_id(data, metadata, "plot data", "metadata")',
         ],
         "before": ["tmp_data <- cbind(data, metadata[col])"],
-    },
-    "scripts/clustree.R": {
+    }],
+    "scripts/clustree.R": [{
         "snippets": [
             'metadata <- align_rows_by_id(clusterings, metadata, "clusterings", "metadata")',
         ],
         "before": ["clusterings <- cbind(clusterings, metadata)"],
-    },
-    "scripts/validation_internal.R": {
+    }],
+    "scripts/validation_internal.R": [{
         "snippets": [
             'clusterings <- align_rows_by_id(pca, clusterings, "PCA data", "clusterings"',
             'metadata <- align_rows_by_id(pca, metadata, "PCA data", "metadata"',
         ],
         "before": ["clusterings <- cbind(clusterings, metadata_cat)"],
-    },
-    "scripts/plot_pca.R": {
-        "snippets": [
-            'metadata <- align_rows_by_id(data, metadata, "PCA data", "metadata")',
-        ],
-        "before": ["ggpairs("],
-    },
-    "scripts/plot_heatmap.R": {
+    }],
+    "scripts/plot_pca.R": [
+        {
+            "snippets": [
+                'check_observation_ids(rownames(data), nrow(data), "PCA data")',
+                'check_observation_ids(rownames(metadata), nrow(metadata), "metadata")',
+            ],
+            "before": [
+                "rownames(data) <- make.names(rownames(data))",
+                "rownames(metadata) <- make.names(rownames(metadata))",
+            ],
+        },
+        {
+            "snippets": [
+                'metadata <- align_rows_by_id(data, metadata, "PCA data", "metadata")',
+            ],
+            "after": [
+                'rownames(metadata) <- gsub(pattern = "-", replacement = ".", x = rownames(metadata))',
+            ],
+            "before": ["ggpairs("],
+        },
+    ],
+    "scripts/plot_heatmap.R": [{
         "snippets": [
             'data <- align_rows_to_ids(obs_ids, data,',
             'data <- align_cols_to_ids(feat_ids, data,',
             'metadata <- align_rows_to_ids(',
         ],
         "before": ["data <- scale(data)"],
-    },
+    }],
 }
 
 
 def metadata_alignment_errors(rel, src):
     """Return alignment-contract violations for a script source string."""
-    contract = ALIGNMENT_CONTRACTS.get(rel)
-    if not contract:
+    contracts = ALIGNMENT_CONTRACTS.get(rel)
+    if not contracts:
         return []
     errors = []
-    for snippet in contract["snippets"]:
-        pos = src.find(snippet)
-        if pos < 0:
-            errors.append(
-                "%s missing fail-closed observation-ID alignment call %r"
-                % (rel, snippet)
-            )
-            continue
-        for marker in contract["before"]:
-            mpos = src.find(marker)
-            if mpos >= 0 and pos > mpos:
+    for contract in contracts:
+        for snippet in contract["snippets"]:
+            pos = src.find(snippet)
+            if pos < 0:
                 errors.append(
-                    "%s ID alignment must run before %r" % (rel, marker)
+                    "%s missing fail-closed observation-ID alignment call %r"
+                    % (rel, snippet)
                 )
+                continue
+            for marker in contract.get("before", []):
+                mpos = src.find(marker)
+                if mpos < 0:
+                    errors.append(
+                        "%s missing ID-alignment ordering marker %r"
+                        % (rel, marker)
+                    )
+                elif pos > mpos:
+                    errors.append(
+                        "%s ID alignment must run before %r" % (rel, marker)
+                    )
+            for marker in contract.get("after", []):
+                apos = src.find(marker)
+                if apos < 0:
+                    errors.append(
+                        "%s missing ID-alignment ordering marker %r"
+                        % (rel, marker)
+                    )
+                elif pos < apos:
+                    errors.append(
+                        "%s ID alignment must run after %r" % (rel, marker)
+                    )
     return errors
 
 
